@@ -20,6 +20,8 @@ import "../bridgers/IV3SpokePool.sol";
 contract KiraAcrossBridger is IKiraPayBridger {
     using SafeERC20 for IERC20;
 
+    /* ================ Structs ================ */
+
     struct AcrossBridgeRoute {
         address bridgeTokenIn;
         address bridgeTokenOut;
@@ -49,6 +51,16 @@ contract KiraAcrossBridger is IKiraPayBridger {
         bytes message;
     }
 
+    /* ================ Errors ================ */
+
+    error WrongBridgeRoutesLength();
+    error BridgeRouteNotFound();
+    error BadBridgeToken();
+    error SameChain();
+    error ZeroAmount();
+
+    /* ================ State ================ */
+
     uint256 public constant ONE_HUNDRED_PERCENT = 1e18;
 
     /// Across SpokePool contract address for this chain.
@@ -61,7 +73,7 @@ contract KiraAcrossBridger is IKiraPayBridger {
     constructor(IV3SpokePool _spokePool, uint256[] memory _toChainIds, AcrossBridgeRoute[] memory _bridgeRoutes) {
         spokePool = _spokePool;
         uint256 n = _toChainIds.length;
-        require(n == _bridgeRoutes.length, "KAB: wrong bridgeRoutes length");
+        require(n == _bridgeRoutes.length, WrongBridgeRoutesLength());
         for (uint256 i = 0; i < n; ++i) {
             bridgeRouteMapping[_toChainIds[i]] = _bridgeRoutes[i];
         }
@@ -89,10 +101,10 @@ contract KiraAcrossBridger is IKiraPayBridger {
         returns (address inToken, uint256 inAmount, address outToken, uint256 outAmount)
     {
         AcrossBridgeRoute memory bridgeRoute = bridgeRouteMapping[toChainId];
-        require(bridgeRoute.bridgeTokenOut != address(0), "KAB: bridge route not found");
+        require(bridgeRoute.bridgeTokenOut != address(0), BridgeRouteNotFound());
 
         uint256 index = _findBridgeTokenOut(bridgeTokenOutOptions, bridgeRoute.bridgeTokenOut);
-        require(index < bridgeTokenOutOptions.length, "KAB: bad bridge token");
+        require(index < bridgeTokenOutOptions.length, BadBridgeToken());
 
         uint256 toAmount = bridgeTokenOutOptions[index].amount;
         uint256 amtWithPctFee = (toAmount * (ONE_HUNDRED_PERCENT + bridgeRoute.pctFee)) / ONE_HUNDRED_PERCENT;
@@ -122,11 +134,11 @@ contract KiraAcrossBridger is IKiraPayBridger {
         address refundAddress,
         bytes calldata extraData
     ) public {
-        require(toChainId != block.chainid, "KAB: same chain");
+        require(toChainId != block.chainid, SameChain());
 
         (address inToken, uint256 inAmount, address outToken, uint256 outAmount) =
             _getBridgeData({toChainId: toChainId, bridgeTokenOutOptions: bridgeTokenOutOptions});
-        require(outAmount > 0, "KAB: zero amount");
+        require(outAmount > 0, ZeroAmount());
 
         ExtraData memory extra = abi.decode(extraData, (ExtraData));
 

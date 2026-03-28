@@ -15,6 +15,8 @@ contract KiraPayPricer is IKiraPayPricer {
     using ECDSA for bytes32;
     using MessageHashUtils for bytes32;
 
+    /* ================ State ================ */
+
     /// @notice The trusted signer address that signs price data
     address public immutable trustedSigner;
 
@@ -22,8 +24,8 @@ contract KiraPayPricer is IKiraPayPricer {
     uint256 public immutable maxPriceAge;
 
     constructor(address _trustedSigner, uint256 _maxPriceAge) {
-        require(_trustedSigner != address(0), "Invalid signer address");
-        require(_maxPriceAge > 0, "Invalid max price age");
+        require(_trustedSigner != address(0), ZeroSigner());
+        require(_maxPriceAge > 0, InvalidMaxPriceAge());
         trustedSigner = _trustedSigner;
         maxPriceAge = _maxPriceAge;
     }

@@ -16,6 +16,11 @@ struct PriceData {
 
 /// @notice Validates price data signature is from a trusted source.
 interface IKiraPayPricer {
+    /* ================ Errors ================ */
+
+    error ZeroSigner();
+    error InvalidMaxPriceAge();
+
     /// Validate the signature of the price data comes from a trusted source.
     function validatePrice(PriceData calldata priceData) external view returns (bool);
 }

@@ -16,12 +16,19 @@ struct TokenAmount {
     uint256 amount;
 }
 
+/* ================ Events ================ */
+
 /// Event emitted when native tokens (ETH, etc.) are transferred
 event NativeTransfer(address indexed from, address indexed to, uint256 value);
 
 /// Utility functions that work for both ERC20 and native tokens.
 library TokenUtils {
     using SafeERC20 for IERC20;
+
+    /* ================ Errors ================ */
+
+    error InvalidToken();
+    error ETHTransferFailed();
 
     /// @notice Get decimals for a token, handling native token (address 0)
     /// @param token The token address or zero address for native token
@@ -57,7 +64,7 @@ library TokenUtils {
         } else {
             // Native token transfer
             (bool success,) = recipient.call{value: amount}("");
-            require(success, "TokenUtils: ETH transfer failed");
+            require(success, ETHTransferFailed());
         }
     }
 
@@ -74,7 +81,7 @@ library TokenUtils {
 
     /// Sends an ERC20 transfer.
     function transferFrom(IERC20 token, address from, address to, uint256 amount) internal {
-        require(address(token) != address(0), "TokenUtils: ETH transferFrom must be caller");
+        require(address(token) != address(0), InvalidToken());
         token.safeTransferFrom({from: from, to: to, value: amount});
     }
 
