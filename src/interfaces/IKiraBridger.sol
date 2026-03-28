@@ -5,6 +5,26 @@ import "../libraries/TokenUtils.sol";
 
 /// @notice Unified bridge interface used by KiraPayGateway.
 interface IKiraBridger {
+    /* ================ Events ================ */
+
+    event BridgeInitiated(
+        address fromAddress,
+        address fromToken,
+        uint256 fromAmount,
+        uint256 toChainId,
+        address toAddress,
+        address toToken,
+        uint256 toAmount,
+        address refundAddress
+    );
+
+    /* ================ Errors ================ */
+
+    error ZeroGateway();
+    error NotGateway();
+    error AdapterNotSet();
+    error ZeroAdapter();
+
     /**
      * @notice Returns the input token and amount required to bridge so that
      * exactly bridgeTokenOut arrives on the destination chain.

@@ -28,11 +28,11 @@ struct Invoice {
 }
 
 /**
- * @notice Parameters that uniquely identify a reusable vault.
+ * @notice Parameters that uniquely identify a Kira vault.
  *         Intentionally excludes infra refs (bridger, pricer, slippage)
  *         so the vault's CREATE2 address stays stable across upgrades.
  */
-struct ReusableVaultParams {
+struct KiraVaultParams {
     /// Destination chain ID.
     uint256 toChainId;
     /// Token the recipient wants to receive.
@@ -66,9 +66,9 @@ struct SwapRoute {
 }
 
 /**
- * @notice Identifies a single cross-chain fulfillment event within a reusable vault.
+ * @notice Identifies a single cross-chain fulfillment event within a Kira vault.
  *         Used as the key for fast-finish / claim state on the destination chain.
- * @dev Only used for reusable vault transfers, not invoices.
+ * @dev Only used for Kira vault transfers, not invoices.
  */
 struct FulfillmentParams {
     /// The vault address that originated the transfer.

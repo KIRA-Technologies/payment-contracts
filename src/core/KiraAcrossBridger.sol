@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Adapted from Daimo's DaimoPayPricer.sol
+// Adapted from Daimo's DaimoPayBridger.sol
 // https://github.com/daimo-eth/sdk/tree/master/packages/contract
 // Original authors: Daimo, Inc.
 
@@ -8,16 +8,15 @@ pragma solidity ^0.8.28;
 import "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 import "openzeppelin-contracts/contracts/token/ERC20/utils/SafeERC20.sol";
 
-import "../interfaces/IKiraPayBridger.sol";
+import "../interfaces/IKiraBridger.sol";
 import "../bridgers/IV3SpokePool.sol";
 
-/// @notice Bridges assets to a destination chain using Across Protocol.
-/// @dev Makes the assumption that the local token is an ERC20 token and has a
-/// 1 to 1 price with the corresponding destination token.
-/// @dev This contract will be updated in Phase 2 to implement IKiraBridger
-///      (single TokenAmount bridgeTokenOut) and to handle the inbound
-///      handleV3AcrossMessage callback from the Across SpokePool.
-contract KiraAcrossBridger is IKiraPayBridger {
+/**
+ * @notice Across Protocol outbound adapter for KiraBridger.
+ *         Implements IKiraBridger so KiraBridger can delegate
+ *         sendToChain() and getBridgeTokenIn() to this contract.
+ */
+contract KiraAcrossBridger is IKiraBridger {
     using SafeERC20 for IERC20;
 
     /* ================ Structs ================ */
@@ -46,8 +45,8 @@ contract KiraAcrossBridger is IKiraPayBridger {
         uint32 fillDeadline;
         /// Returned from the Across API.
         uint32 exclusivityDeadline;
-        /// Used when making a contract call on the destination chain using
-        /// Across.
+        /// BridgeDelivery encoded by the gateway on the source chain.
+        /// Carried opaquely by Across and decoded here on arrival.
         bytes message;
     }
 
@@ -58,20 +57,20 @@ contract KiraAcrossBridger is IKiraPayBridger {
     error BadBridgeToken();
     error SameChain();
     error ZeroAmount();
-
     /* ================ State ================ */
 
     uint256 public constant ONE_HUNDRED_PERCENT = 1e18;
 
     /// Across SpokePool contract address for this chain.
-    IV3SpokePool public immutable spokePool;
+    IV3SpokePool public immutable SPOKE_POOL;
 
-    /// Mapping destination chainId to the corresponding token on the current
-    /// chain and fees associated with the bridge.
+    /// Mapping destination chainId to the bridge route for that chain.
     mapping(uint256 toChainId => AcrossBridgeRoute bridgeRoute) public bridgeRouteMapping;
 
+    /* ================ Constructor ================ */
+
     constructor(IV3SpokePool _spokePool, uint256[] memory _toChainIds, AcrossBridgeRoute[] memory _bridgeRoutes) {
-        spokePool = _spokePool;
+        SPOKE_POOL = _spokePool;
         uint256 n = _toChainIds.length;
         require(n == _bridgeRoutes.length, WrongBridgeRoutesLength());
         for (uint256 i = 0; i < n; ++i) {
@@ -79,79 +78,58 @@ contract KiraAcrossBridger is IKiraPayBridger {
         }
     }
 
-    // ----- BRIDGING FUNCTIONS -----
+    /* ================ IKiraBridger — outbound ================ */
 
-    function _findBridgeTokenOut(TokenAmount[] calldata bridgeTokenOutOptions, address bridgeTokenOut)
-        internal
-        pure
-        returns (uint256 index)
-    {
-        uint256 n = bridgeTokenOutOptions.length;
-        for (uint256 i = 0; i < n; ++i) {
-            if (address(bridgeTokenOutOptions[i].token) == bridgeTokenOut) {
-                return i;
-            }
-        }
-        return n;
-    }
-
-    function _getBridgeData(uint256 toChainId, TokenAmount[] calldata bridgeTokenOutOptions)
-        internal
-        view
-        returns (address inToken, uint256 inAmount, address outToken, uint256 outAmount)
-    {
-        AcrossBridgeRoute memory bridgeRoute = bridgeRouteMapping[toChainId];
-        require(bridgeRoute.bridgeTokenOut != address(0), BridgeRouteNotFound());
-
-        uint256 index = _findBridgeTokenOut(bridgeTokenOutOptions, bridgeRoute.bridgeTokenOut);
-        require(index < bridgeTokenOutOptions.length, BadBridgeToken());
-
-        uint256 toAmount = bridgeTokenOutOptions[index].amount;
-        uint256 amtWithPctFee = (toAmount * (ONE_HUNDRED_PERCENT + bridgeRoute.pctFee)) / ONE_HUNDRED_PERCENT;
-        uint256 amtWithFlatFee = toAmount + bridgeRoute.flatFee;
-
-        inToken = bridgeRoute.bridgeTokenIn;
-        inAmount = amtWithPctFee > amtWithFlatFee ? amtWithPctFee : amtWithFlatFee;
-
-        outToken = bridgeRoute.bridgeTokenOut;
-        outAmount = bridgeTokenOutOptions[index].amount;
-    }
-
-    /// @inheritdoc IKiraPayBridger
-    function getBridgeTokenIn(uint256 toChainId, TokenAmount[] calldata bridgeTokenOutOptions)
+    /**
+     * @notice Returns the input token and amount required to bridge so that
+     *         exactly bridgeTokenOut arrives on the destination chain.
+     * @param toChainId       Destination chain ID.
+     * @param bridgeTokenOut  Token and amount that must arrive on destination.
+     * @return bridgeTokenIn  Token to send into the bridge on the source chain.
+     * @return inAmount       Amount of bridgeTokenIn required.
+     */
+    function getBridgeTokenIn(uint256 toChainId, TokenAmount calldata bridgeTokenOut)
         public
         view
         returns (address bridgeTokenIn, uint256 inAmount)
     {
-        (bridgeTokenIn, inAmount,,) = _getBridgeData(toChainId, bridgeTokenOutOptions);
+        (bridgeTokenIn, inAmount) = _getBridgeData(toChainId, bridgeTokenOut);
     }
 
-    /// @inheritdoc IKiraPayBridger
+    /**
+     * @notice Initiates a bridge transfer to the destination chain via Across.
+     *         Pulls bridgeTokenIn from msg.sender (KiraBridger), approves
+     *         the SpokePool, and calls depositV3.
+     * @param toChainId       Destination chain ID.
+     * @param toAddress       Recipient on the destination chain.
+     * @param bridgeTokenOut  Token and exact amount to deliver on destination.
+     * @param refundAddress   Where Across refunds if the deposit expires.
+     * @param extraData       ABI-encoded ExtraData (Across quote parameters + message).
+     */
     function sendToChain(
         uint256 toChainId,
         address toAddress,
-        TokenAmount[] calldata bridgeTokenOutOptions,
+        TokenAmount calldata bridgeTokenOut,
         address refundAddress,
         bytes calldata extraData
     ) public {
         require(toChainId != block.chainid, SameChain());
+        require(bridgeTokenOut.amount > 0, ZeroAmount());
 
-        (address inToken, uint256 inAmount, address outToken, uint256 outAmount) =
-            _getBridgeData({toChainId: toChainId, bridgeTokenOutOptions: bridgeTokenOutOptions});
-        require(outAmount > 0, ZeroAmount());
+        (address inToken, uint256 inAmount) = _getBridgeData({toChainId: toChainId, bridgeTokenOut: bridgeTokenOut});
 
         ExtraData memory extra = abi.decode(extraData, (ExtraData));
 
         IERC20(inToken).safeTransferFrom({from: msg.sender, to: address(this), value: inAmount});
-        IERC20(inToken).forceApprove({spender: address(spokePool), value: inAmount});
+        IERC20(inToken).forceApprove({spender: address(SPOKE_POOL), value: inAmount});
 
-        spokePool.depositV3({
+        SPOKE_POOL.depositV3({
             depositor: refundAddress,
             recipient: toAddress,
             inputToken: inToken,
-            outputToken: outToken,
+            outputToken: address(bridgeTokenOut.token),
             inputAmount: inAmount,
-            outputAmount: outAmount,
+            outputAmount: bridgeTokenOut.amount,
             destinationChainId: toChainId,
             exclusiveRelayer: extra.exclusiveRelayer,
             quoteTimestamp: extra.quoteTimestamp,
@@ -166,9 +144,27 @@ contract KiraAcrossBridger is IKiraPayBridger {
             fromAmount: inAmount,
             toChainId: toChainId,
             toAddress: toAddress,
-            toToken: outToken,
-            toAmount: outAmount,
+            toToken: address(bridgeTokenOut.token),
+            toAmount: bridgeTokenOut.amount,
             refundAddress: refundAddress
         });
+    }
+
+    /* ================ Internal Functions ================ */
+
+    function _getBridgeData(uint256 toChainId, TokenAmount calldata bridgeTokenOut)
+        internal
+        view
+        returns (address inToken, uint256 inAmount)
+    {
+        AcrossBridgeRoute memory route = bridgeRouteMapping[toChainId];
+        require(route.bridgeTokenOut != address(0), BridgeRouteNotFound());
+        require(address(bridgeTokenOut.token) == route.bridgeTokenOut, BadBridgeToken());
+
+        uint256 amtWithPctFee = (bridgeTokenOut.amount * (ONE_HUNDRED_PERCENT + route.pctFee)) / ONE_HUNDRED_PERCENT;
+        uint256 amtWithFlatFee = bridgeTokenOut.amount + route.flatFee;
+
+        inToken = route.bridgeTokenIn;
+        inAmount = amtWithPctFee > amtWithFlatFee ? amtWithPctFee : amtWithFlatFee;
     }
 }
