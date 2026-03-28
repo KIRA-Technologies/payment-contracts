@@ -8,7 +8,7 @@ pragma solidity ^0.8.28;
 import "openzeppelin-contracts/contracts/utils/cryptography/ECDSA.sol";
 import "openzeppelin-contracts/contracts/utils/cryptography/MessageHashUtils.sol";
 
-import "./interfaces/IKiraPayPricer.sol";
+import "../interfaces/IKiraPayPricer.sol";
 
 /// @notice Validates price data signatures from a trusted signer.
 contract KiraPayPricer is IKiraPayPricer {
@@ -29,31 +29,21 @@ contract KiraPayPricer is IKiraPayPricer {
     }
 
     /// @inheritdoc IKiraPayPricer
-    function validatePrice(
-        PriceData calldata priceData
-    ) external view returns (bool) {
+    function validatePrice(PriceData calldata priceData) external view returns (bool) {
         // Check that the price is not stale
         if (block.timestamp > priceData.timestamp + maxPriceAge) {
             return false;
         }
 
         // Create the message hash from the price data
-        bytes32 messageHash = keccak256(
-            abi.encodePacked(
-                priceData.token,
-                priceData.priceUsd,
-                priceData.timestamp,
-                block.chainid
-            )
-        );
+        bytes32 messageHash =
+            keccak256(abi.encodePacked(priceData.token, priceData.priceUsd, priceData.timestamp, block.chainid));
 
         // Convert to Ethereum signed message hash (EIP-191)
         bytes32 ethSignedMessageHash = messageHash.toEthSignedMessageHash();
 
         // Recover the signer from the signature
-        address recoveredSigner = ethSignedMessageHash.recover(
-            priceData.signature
-        );
+        address recoveredSigner = ethSignedMessageHash.recover(priceData.signature);
 
         // Verify the recovered signer matches the trusted signer
         return recoveredSigner == trustedSigner;

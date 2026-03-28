@@ -8,8 +8,8 @@ pragma solidity ^0.8.28;
 import "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 import "openzeppelin-contracts/contracts/token/ERC20/utils/SafeERC20.sol";
 
-import "./interfaces/IKiraPayBridger.sol";
-import "./bridgers/IV3SpokePool.sol";
+import "../interfaces/IKiraPayBridger.sol";
+import "../bridgers/IV3SpokePool.sol";
 
 /// @notice Bridges assets to a destination chain using Across Protocol.
 /// @dev Makes the assumption that the local token is an ERC20 token and has a
@@ -56,14 +56,9 @@ contract KiraAcrossBridger is IKiraPayBridger {
 
     /// Mapping destination chainId to the corresponding token on the current
     /// chain and fees associated with the bridge.
-    mapping(uint256 toChainId => AcrossBridgeRoute bridgeRoute)
-        public bridgeRouteMapping;
+    mapping(uint256 toChainId => AcrossBridgeRoute bridgeRoute) public bridgeRouteMapping;
 
-    constructor(
-        IV3SpokePool _spokePool,
-        uint256[] memory _toChainIds,
-        AcrossBridgeRoute[] memory _bridgeRoutes
-    ) {
+    constructor(IV3SpokePool _spokePool, uint256[] memory _toChainIds, AcrossBridgeRoute[] memory _bridgeRoutes) {
         spokePool = _spokePool;
         uint256 n = _toChainIds.length;
         require(n == _bridgeRoutes.length, "KAB: wrong bridgeRoutes length");
@@ -74,10 +69,11 @@ contract KiraAcrossBridger is IKiraPayBridger {
 
     // ----- BRIDGING FUNCTIONS -----
 
-    function _findBridgeTokenOut(
-        TokenAmount[] calldata bridgeTokenOutOptions,
-        address bridgeTokenOut
-    ) internal pure returns (uint256 index) {
+    function _findBridgeTokenOut(TokenAmount[] calldata bridgeTokenOutOptions, address bridgeTokenOut)
+        internal
+        pure
+        returns (uint256 index)
+    {
         uint256 n = bridgeTokenOutOptions.length;
         for (uint256 i = 0; i < n; ++i) {
             if (address(bridgeTokenOutOptions[i].token) == bridgeTokenOut) {
@@ -87,54 +83,35 @@ contract KiraAcrossBridger is IKiraPayBridger {
         return n;
     }
 
-    function _getBridgeData(
-        uint256 toChainId,
-        TokenAmount[] calldata bridgeTokenOutOptions
-    )
+    function _getBridgeData(uint256 toChainId, TokenAmount[] calldata bridgeTokenOutOptions)
         internal
         view
-        returns (
-            address inToken,
-            uint256 inAmount,
-            address outToken,
-            uint256 outAmount
-        )
+        returns (address inToken, uint256 inAmount, address outToken, uint256 outAmount)
     {
         AcrossBridgeRoute memory bridgeRoute = bridgeRouteMapping[toChainId];
-        require(
-            bridgeRoute.bridgeTokenOut != address(0),
-            "KAB: bridge route not found"
-        );
+        require(bridgeRoute.bridgeTokenOut != address(0), "KAB: bridge route not found");
 
-        uint256 index = _findBridgeTokenOut(
-            bridgeTokenOutOptions,
-            bridgeRoute.bridgeTokenOut
-        );
+        uint256 index = _findBridgeTokenOut(bridgeTokenOutOptions, bridgeRoute.bridgeTokenOut);
         require(index < bridgeTokenOutOptions.length, "KAB: bad bridge token");
 
         uint256 toAmount = bridgeTokenOutOptions[index].amount;
-        uint256 amtWithPctFee = (toAmount *
-            (ONE_HUNDRED_PERCENT + bridgeRoute.pctFee)) / ONE_HUNDRED_PERCENT;
+        uint256 amtWithPctFee = (toAmount * (ONE_HUNDRED_PERCENT + bridgeRoute.pctFee)) / ONE_HUNDRED_PERCENT;
         uint256 amtWithFlatFee = toAmount + bridgeRoute.flatFee;
 
         inToken = bridgeRoute.bridgeTokenIn;
-        inAmount = amtWithPctFee > amtWithFlatFee
-            ? amtWithPctFee
-            : amtWithFlatFee;
+        inAmount = amtWithPctFee > amtWithFlatFee ? amtWithPctFee : amtWithFlatFee;
 
         outToken = bridgeRoute.bridgeTokenOut;
         outAmount = bridgeTokenOutOptions[index].amount;
     }
 
     /// @inheritdoc IKiraPayBridger
-    function getBridgeTokenIn(
-        uint256 toChainId,
-        TokenAmount[] calldata bridgeTokenOutOptions
-    ) public view returns (address bridgeTokenIn, uint256 inAmount) {
-        (bridgeTokenIn, inAmount, , ) = _getBridgeData(
-            toChainId,
-            bridgeTokenOutOptions
-        );
+    function getBridgeTokenIn(uint256 toChainId, TokenAmount[] calldata bridgeTokenOutOptions)
+        public
+        view
+        returns (address bridgeTokenIn, uint256 inAmount)
+    {
+        (bridgeTokenIn, inAmount,,) = _getBridgeData(toChainId, bridgeTokenOutOptions);
     }
 
     /// @inheritdoc IKiraPayBridger
@@ -147,28 +124,14 @@ contract KiraAcrossBridger is IKiraPayBridger {
     ) public {
         require(toChainId != block.chainid, "KAB: same chain");
 
-        (
-            address inToken,
-            uint256 inAmount,
-            address outToken,
-            uint256 outAmount
-        ) = _getBridgeData({
-                toChainId: toChainId,
-                bridgeTokenOutOptions: bridgeTokenOutOptions
-            });
+        (address inToken, uint256 inAmount, address outToken, uint256 outAmount) =
+            _getBridgeData({toChainId: toChainId, bridgeTokenOutOptions: bridgeTokenOutOptions});
         require(outAmount > 0, "KAB: zero amount");
 
         ExtraData memory extra = abi.decode(extraData, (ExtraData));
 
-        IERC20(inToken).safeTransferFrom({
-            from: msg.sender,
-            to: address(this),
-            value: inAmount
-        });
-        IERC20(inToken).forceApprove({
-            spender: address(spokePool),
-            value: inAmount
-        });
+        IERC20(inToken).safeTransferFrom({from: msg.sender, to: address(this), value: inAmount});
+        IERC20(inToken).forceApprove({spender: address(spokePool), value: inAmount});
 
         spokePool.depositV3({
             depositor: refundAddress,

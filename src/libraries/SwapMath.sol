@@ -8,7 +8,7 @@ pragma solidity ^0.8.28;
 import "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 
 import "./TokenUtils.sol";
-import "./interfaces/IKiraPayPricer.sol";
+import "../interfaces/IKiraPayPricer.sol";
 
 /// @title SwapMath
 /// @notice Pure mathematical functions for computing swap outputs based on
@@ -56,16 +56,10 @@ library SwapMath {
             buyAmount = numerator / denominator;
         } else {
             uint256 decimalDiff = sellDecimals - buyDecimals;
-            uint256 denominator = buyTokenPrice.priceUsd *
-                10_000 *
-                (10 ** decimalDiff);
+            uint256 denominator = buyTokenPrice.priceUsd * 10_000 * (10 ** decimalDiff);
             buyAmount = sellValueWithSlippage / denominator;
         }
 
-        return
-            TokenAmount({
-                token: IERC20(buyTokenPrice.token),
-                amount: buyAmount
-            });
+        return TokenAmount({token: IERC20(buyTokenPrice.token), amount: buyAmount});
     }
 }

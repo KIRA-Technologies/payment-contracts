@@ -7,7 +7,7 @@ pragma solidity ^0.8.28;
 
 import "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 
-import "../TokenUtils.sol";
+import "../libraries/TokenUtils.sol";
 
 /// @notice Bridges assets. Lets the gateway initiate a bridge transaction
 ///         to another chain.
@@ -28,10 +28,10 @@ interface IKiraPayBridger {
 
     /// Determine the input token and amount required to achieve one of the
     /// given output options on a given chain.
-    function getBridgeTokenIn(
-        uint256 toChainId,
-        TokenAmount[] memory bridgeTokenOutOptions
-    ) external view returns (address bridgeTokenIn, uint256 inAmount);
+    function getBridgeTokenIn(uint256 toChainId, TokenAmount[] memory bridgeTokenOutOptions)
+        external
+        view
+        returns (address bridgeTokenIn, uint256 inAmount);
 
     /// Initiate a bridge. Guarantee that one of the bridge token options
     /// (bridgeTokenOut, outAmount) shows up at toAddress on toChainId.
