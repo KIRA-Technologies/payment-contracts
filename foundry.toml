@@ -5,7 +5,7 @@ libs = ["lib"]
 fs_permissions = [{ access = "read", path = "./"}]
 
 # Compiler settings
-solc = "0.8.26"
+solc = "0.8.34"
 via_ir = true
 optimizer = true
 optimizer_runs = 999_999
