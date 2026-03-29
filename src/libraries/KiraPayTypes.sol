@@ -32,7 +32,7 @@ struct Invoice {
  *         Intentionally excludes infra refs (bridger, pricer, slippage)
  *         so the vault's CREATE2 address stays stable across upgrades.
  */
-struct KiraVaultParams {
+struct ReusableVaultParams {
     /// Destination chain ID.
     uint256 toChainId;
     /// Token the recipient wants to receive.
