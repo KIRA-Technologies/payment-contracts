@@ -66,11 +66,11 @@ struct SwapRoute {
 }
 
 /**
- * @notice Identifies a single cross-chain fulfillment event within a Kira vault.
+ * @notice Identifies a single cross-chain landing event within a Kira vault.
  *         Used as the key for fast-finish / claim state on the destination chain.
  * @dev Only used for Kira vault transfers, not invoices.
  */
-struct FulfillmentParams {
+struct BridgeLandingParams {
     /// The vault address that originated the transfer.
     address vaultAddr;
     /// Unique salt provided by the relayer per transfer.

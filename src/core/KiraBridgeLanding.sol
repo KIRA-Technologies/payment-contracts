@@ -9,7 +9,7 @@ import "../libraries/TokenUtils.sol";
  *         vault transfer. Receives the bridged funds on the destination chain;
  *         gateway pulls them to finalize.
  *
- * @dev Cloned with salt = keccak256(abi.encode(FulfillmentParams)), making the address
+ * @dev Cloned with salt = keccak256(abi.encode(BridgeLandingParams)), making the address
  *      deterministic from (vaultAddr, relaySalt, bridgeTokenOut, sourceChainId).
  *      The relayer computes the address off-chain and passes it as the bridge recipient.
  */
