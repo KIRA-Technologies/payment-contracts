@@ -97,10 +97,15 @@ contract KiraSwapExecutor is Ownable {
 
         uint256 balanceBefore = TokenUtils.getBalanceOf(route.tokenOut, address(this));
 
-        TokenUtils.approve(route.tokenIn, route.router, route.amountIn);
-        (bool success,) = route.router.call(route.data);
-        require(success, SwapFailed());
-        TokenUtils.approve(route.tokenIn, route.router, 0);
+        if (address(route.tokenIn) == address(0)) {
+            (bool success,) = route.router.call{value: route.amountIn}(route.data);
+            require(success, SwapFailed());
+        } else {
+            TokenUtils.approve(route.tokenIn, route.router, route.amountIn);
+            (bool success,) = route.router.call(route.data);
+            TokenUtils.approve(route.tokenIn, route.router, 0);
+            require(success, SwapFailed());
+        }
 
         uint256 balanceAfter = TokenUtils.getBalanceOf(route.tokenOut, address(this));
         amountOut = balanceAfter - balanceBefore;
@@ -119,12 +124,12 @@ contract KiraSwapExecutor is Ownable {
     }
 
     /**
-     * @notice Approves and calls a final-call adapter with the given token and data.
+     * @notice Approves and calls a payment handler with the given token and data.
      *         If the call fails, tokens are sent to refundAddr instead.
-     * @param to            Adapter contract address.
-     * @param data          Calldata to forward to the adapter.
-     * @param tokenAmount   Token and amount to approve to the adapter.
-     * @param refundAddr    Fallback recipient if the adapter call fails.
+     * @param to            Payment handler contract address.
+     * @param data          Calldata to forward to the payment handler.
+     * @param tokenAmount   Token and amount to approve to the payment handler.
+     * @param refundAddr    Fallback recipient if the payment handler call fails.
      */
     function executeFinalCall(
         address to,

@@ -10,6 +10,7 @@ import "openzeppelin-contracts/contracts/token/ERC20/utils/SafeERC20.sol";
 
 import "../interfaces/IKiraBridger.sol";
 import "../bridgers/IV3SpokePool.sol";
+import "./KiraBridger.sol";
 
 /**
  * @notice Across Protocol outbound adapter for KiraBridger.
@@ -57,6 +58,8 @@ contract KiraAcrossBridger is IKiraBridger {
     error BadBridgeToken();
     error SameChain();
     error ZeroAmount();
+    error NotKiraBridger();
+
     /* ================ State ================ */
 
     uint256 public constant ONE_HUNDRED_PERCENT = 1e18;
@@ -64,18 +67,34 @@ contract KiraAcrossBridger is IKiraBridger {
     /// Across SpokePool contract address for this chain.
     IV3SpokePool public immutable SPOKE_POOL;
 
+    /// KiraBridger contract
+    KiraBridger public kiraBridger;
+
     /// Mapping destination chainId to the bridge route for that chain.
     mapping(uint256 toChainId => AcrossBridgeRoute bridgeRoute) public bridgeRouteMapping;
 
     /* ================ Constructor ================ */
 
-    constructor(IV3SpokePool _spokePool, uint256[] memory _toChainIds, AcrossBridgeRoute[] memory _bridgeRoutes) {
+    constructor(
+        IV3SpokePool _spokePool,
+        KiraBridger _kiraBridger,
+        uint256[] memory _toChainIds,
+        AcrossBridgeRoute[] memory _bridgeRoutes
+    ) {
         SPOKE_POOL = _spokePool;
+        kiraBridger = _kiraBridger;
         uint256 n = _toChainIds.length;
         require(n == _bridgeRoutes.length, WrongBridgeRoutesLength());
         for (uint256 i = 0; i < n; ++i) {
             bridgeRouteMapping[_toChainIds[i]] = _bridgeRoutes[i];
         }
+    }
+
+    /* ================ Modifiers ================ */
+
+    modifier onlyKiraBridger() {
+        require(msg.sender == address(kiraBridger), NotKiraBridger());
+        _;
     }
 
     /* ================ IKiraBridger — outbound ================ */
@@ -112,7 +131,7 @@ contract KiraAcrossBridger is IKiraBridger {
         TokenAmount calldata bridgeTokenOut,
         address refundAddress,
         bytes calldata extraData
-    ) public {
+    ) public onlyKiraBridger {
         require(toChainId != block.chainid, SameChain());
         require(bridgeTokenOut.amount > 0, ZeroAmount());
 

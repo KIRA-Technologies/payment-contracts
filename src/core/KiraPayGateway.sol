@@ -32,9 +32,9 @@ enum InvoiceState {
  *   source chain  →  processInvoice / startVaultTransfer  →  bridge
  *   dest chain    →  fastFinish* (optional)  →  claim*  →  delivery
  *
- * @dev finalCallData encoding: abi.encode(address adapterTo, bytes adapterCalldata).
- *      If non-empty, tokens are approved to adapterTo and adapterCalldata is called;
- *      on adapter failure, tokens fall back to the recipient.
+ * @dev finalCallData encoding: abi.encode(address handlerTo, bytes handlerCalldata).
+ *      If non-empty, tokens are approved to handlerTo and handlerCalldata is called;
+ *      on payment handler failure, tokens fall back to the recipient.
  */
 contract KiraPayGateway is Ownable {
     /* ================ Errors ================ */
@@ -567,24 +567,24 @@ contract KiraPayGateway is Ownable {
 
     /**
      * @notice Delivers the full gateway balance of `token` to `recipient`,
-     *         optionally via a final-call adapter decoded from `finalCallData`.
-     * @dev finalCallData format: abi.encode(address adapterTo, bytes adapterCalldata).
+     *         optionally via a payment handler decoded from `finalCallData`.
+     * @dev finalCallData format: abi.encode(address handlerTo, bytes handlerCalldata).
      *      If finalCallData is empty, tokens are transferred directly to recipient.
      * @param token          Token to deliver (address(0) = native ETH).
      * @param recipient      Fallback recipient and direct-transfer destination.
-     * @param finalCallData  Optional ABI-encoded (adapterTo, adapterCalldata).
+     * @param finalCallData  Optional ABI-encoded (handlerTo, handlerCalldata).
      */
     function _deliver(IERC20 token, address recipient, bytes memory finalCallData) internal {
         uint256 amount = TokenUtils.getBalanceOf(token, address(this));
         if (amount == 0) return;
 
         if (finalCallData.length > 0) {
-            (address adapterTo, bytes memory adapterCalldata) = abi.decode(finalCallData, (address, bytes));
-            // Block self-calls to prevent reentrancy and state corruption (H-1 partial mitigation).
-            require(adapterTo != address(this) && adapterTo != address(executor), SelfCallForbidden());
+            (address handlerTo, bytes memory handlerCalldata) = abi.decode(finalCallData, (address, bytes));
+            // Block self-calls to prevent reentrancy and state corruption.
+            require(handlerTo != address(this) && handlerTo != address(executor), SelfCallForbidden());
             TokenUtils.transfer(token, payable(address(executor)), amount);
             executor.executeFinalCall(
-                adapterTo, adapterCalldata, TokenAmount({token: token, amount: amount}), payable(recipient)
+                handlerTo, handlerCalldata, TokenAmount({token: token, amount: amount}), payable(recipient)
             );
         } else {
             TokenUtils.transfer(token, payable(recipient), amount);

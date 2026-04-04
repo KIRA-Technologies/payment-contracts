@@ -11,6 +11,8 @@ import "../libraries/TokenUtils.sol";
  *         Gateway calls sendToChain(), KiraBridger looks up the per-chain
  *         adapter and delegates. The gateway never imports adapter-specific types.
  *         Adding a new bridge protocol never requires touching the gateway.
+ * @dev This contract only bridges ERC20 tokens. A pre-swap from native token to ERC20
+ *      is always required for cross-chain native token transfers.
  */
 contract KiraBridger is IKiraBridger, Ownable {
     /* ================ Events ================ */
@@ -86,8 +88,8 @@ contract KiraBridger is IKiraBridger, Ownable {
 
         (address bridgeTokenIn, uint256 inAmount) = adapter.getBridgeTokenIn(toChainId, bridgeTokenOut);
         TokenUtils.approve(IERC20(bridgeTokenIn), address(adapter), inAmount);
-
         adapter.sendToChain(toChainId, toAddress, bridgeTokenOut, refundAddress, extraData);
+        TokenUtils.approve(IERC20(bridgeTokenIn), address(adapter), 0);
     }
 
     /* ================ Admin — adapter registry ================ */

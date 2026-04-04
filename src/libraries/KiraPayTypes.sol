@@ -22,7 +22,7 @@ struct Invoice {
     uint256 nonce;
     /// Timestamp after which anyone can call refundInvoice.
     uint256 expiresAt;
-    /// Optional calldata forwarded to a final-call adapter on delivery.
+    /// Optional calldata forwarded to a payment handler on delivery.
     /// If empty, tokens are transferred directly to recipientAddress.
     bytes finalCallData;
 }
@@ -41,7 +41,7 @@ struct ReusableVaultParams {
     address toAddress;
     /// Address to refund if the vault expires.
     address refundAddress;
-    /// Optional calldata forwarded to a final-call adapter on delivery.
+    /// Optional calldata forwarded to a payment handler on delivery.
     bytes finalCallData;
     /// Timestamp after which anyone can call refundVault. 0 = never expires.
     uint256 expiresAt;
