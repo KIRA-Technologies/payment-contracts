@@ -32,9 +32,10 @@ enum InvoiceState {
  *   source chain  →  processInvoice / startVaultTransfer  →  bridge
  *   dest chain    →  fastFinish* (optional)  →  claim*  →  delivery
  *
- * @dev finalCallData encoding: abi.encode(address handlerTo, bytes handlerCalldata).
- *      If non-empty, tokens are approved to handlerTo and handlerCalldata is called;
- *      on payment handler failure, tokens fall back to the recipient.
+ * @dev finalCallData encoding: abi.encode(address handlerTo, bytes handlerExtradata).
+ *      handlerTo must be registered in KiraSwapExecutor.
+ *      The executor injects token and amount at delivery time via IKiraFinalHandler.
+ *      On handler failure, tokens fall back to the recipient.
  */
 contract KiraPayGateway is Ownable {
     /* ================ Errors ================ */
@@ -57,6 +58,8 @@ contract KiraPayGateway is Ownable {
     error InvalidPrice();
     error SlippageTooHigh();
     error SelfCallForbidden();
+    error SameChainFinish();
+    error TokenMismatchRequiresSwap();
 
     /* ================ Events ================ */
 
@@ -267,9 +270,13 @@ contract KiraPayGateway is Ownable {
         }
 
         if (invoice.toChainId == block.chainid) {
+            require(
+                address(paymentToken) == address(invoice.toToken) || swapRoute.router != address(0),
+                TokenMismatchRequiresSwap()
+            );
             // Same-chain: deliver directly.
-            _deliver(invoice.toToken, invoice.recipientAddress, invoice.finalCallData);
             invoiceStates[invoiceHash] = InvoiceState.COMPLETE;
+            _deliver(invoice.toToken, invoice.recipientAddress, invoice.finalCallData);
         } else {
             // Cross-chain: forward to bridge. Destination is the invoice vault on
             IERC20 bridgeToken = swapRoute.router != address(0) ? swapRoute.tokenOut : paymentToken;
@@ -293,15 +300,18 @@ contract KiraPayGateway is Ownable {
      * @param invoice  The invoice to fast-finish. Must not be claimed or already fast-finished.
      */
     function fastFinishInvoice(Invoice calldata invoice) external onlyRelayer whenNotPaused {
+        require(invoice.toChainId == block.chainid, SameChainFinish());
         bytes32 invoiceHash = keccak256(abi.encode(invoice));
         require(invoiceStates[invoiceHash] != InvoiceState.COMPLETE, InvoiceAlreadyClaimed());
         require(invoiceFastFinisher[invoiceHash] == address(0), InvoiceAlreadyFastFinished());
+
+        // Set the relayer who fast-finished the invoice.
+        invoiceFastFinisher[invoiceHash] = msg.sender;
 
         // Pull exactly toAmount from relayer and deliver to recipient.
         TokenUtils.transferFrom(invoice.toToken, msg.sender, address(this), invoice.toAmount);
         _deliver(invoice.toToken, invoice.recipientAddress, invoice.finalCallData);
 
-        invoiceFastFinisher[invoiceHash] = msg.sender;
         emit InvoiceFastFinished(invoiceHash, msg.sender);
     }
 
@@ -325,6 +335,9 @@ contract KiraPayGateway is Ownable {
         bytes32 invoiceHash = keccak256(abi.encode(invoice));
         require(invoiceStates[invoiceHash] != InvoiceState.COMPLETE, InvoiceAlreadyClaimed());
 
+        // Set the invoice as complete.
+        invoiceStates[invoiceHash] = InvoiceState.COMPLETE;
+
         // Deploy vault if not yet deployed; sweep bridged token to gateway.
         address vaultAddr = invoiceFactory.createInvoice(invoice);
         KiraInvoice(payable(vaultAddr)).sweep(invoice, bridgeTokenOut.token, payable(address(this)));
@@ -345,7 +358,6 @@ contract KiraPayGateway is Ownable {
             }
         }
 
-        invoiceStates[invoiceHash] = InvoiceState.COMPLETE;
         emit InvoiceClaimed(invoiceHash, msg.sender);
     }
 
@@ -401,6 +413,10 @@ contract KiraPayGateway is Ownable {
         require(sweepedAmount > 0, ZeroAmount());
 
         bool sameChain = params.toChainId == block.chainid;
+        require(
+            address(paymentToken) == address(params.toToken) || swapRoute.router != address(0),
+            TokenMismatchRequiresSwap()
+        );
         address landingAddr;
 
         if (!sameChain) {
@@ -446,6 +462,7 @@ contract KiraPayGateway is Ownable {
         PriceData calldata bridgeTokenOutPrice,
         PriceData calldata toTokenPrice
     ) external onlyRelayer whenNotPaused {
+        require(params.toChainId == block.chainid, SameChainFinish());
         address landingAddr = _landingAddress(landing);
         require(!landingClaimed[landingAddr], landingAlreadyClaimed());
         require(landingFastFinisher[landingAddr] == address(0), landingAlreadyFastFinished());
@@ -458,11 +475,13 @@ contract KiraPayGateway is Ownable {
         );
         require(amountToDeliver >= minOut.amount, SlippageTooHigh());
 
+        // Set the relayer who fast-finished the landing.
+        landingFastFinisher[landingAddr] = msg.sender;
+
         // Pull toToken from relayer and deliver to recipient.
         TokenUtils.transferFrom(params.toToken, msg.sender, address(this), amountToDeliver);
         _deliver(params.toToken, params.toAddress, params.finalCallData);
 
-        landingFastFinisher[landingAddr] = msg.sender;
         emit VaultTransferFastFinished(landingAddr, msg.sender);
     }
 
@@ -485,6 +504,9 @@ contract KiraPayGateway is Ownable {
     ) external onlyRelayer whenNotPaused {
         address landingAddr = _landingAddress(landing);
         require(!landingClaimed[landingAddr], landingAlreadyClaimed());
+
+        // Set the landing as claimed.
+        landingClaimed[landingAddr] = true;
 
         // Deploy landing clone if not yet deployed.
         if (landingAddr.code.length == 0) {
@@ -512,7 +534,6 @@ contract KiraPayGateway is Ownable {
             }
         }
 
-        landingClaimed[landingAddr] = true;
         emit VaultTransferClaimed(landingAddr, msg.sender);
     }
 
@@ -572,19 +593,19 @@ contract KiraPayGateway is Ownable {
      *      If finalCallData is empty, tokens are transferred directly to recipient.
      * @param token          Token to deliver (address(0) = native ETH).
      * @param recipient      Fallback recipient and direct-transfer destination.
-     * @param finalCallData  Optional ABI-encoded (handlerTo, handlerCalldata).
+     * @param finalCallData  Optional calldata for the payment handler.
      */
     function _deliver(IERC20 token, address recipient, bytes memory finalCallData) internal {
         uint256 amount = TokenUtils.getBalanceOf(token, address(this));
         if (amount == 0) return;
 
         if (finalCallData.length > 0) {
-            (address handlerTo, bytes memory handlerCalldata) = abi.decode(finalCallData, (address, bytes));
+            (address handlerTo, bytes memory extraData) = abi.decode(finalCallData, (address, bytes));
             // Block self-calls to prevent reentrancy and state corruption.
             require(handlerTo != address(this) && handlerTo != address(executor), SelfCallForbidden());
             TokenUtils.transfer(token, payable(address(executor)), amount);
             executor.executeFinalCall(
-                handlerTo, handlerCalldata, TokenAmount({token: token, amount: amount}), payable(recipient)
+                handlerTo, extraData, TokenAmount({token: token, amount: amount}), payable(recipient)
             );
         } else {
             TokenUtils.transfer(token, payable(recipient), amount);

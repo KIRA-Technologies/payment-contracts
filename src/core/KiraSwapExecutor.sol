@@ -15,7 +15,8 @@ import "../libraries/KiraPayTypes.sol";
  * to the gateway. Router management is restricted to the owner
  * (expected to be a multisig or timelock).
  *
- * Only whitelisted routers can be called, and only through swap().
+ * Only whitelisted routers can be called through swap(), and only whitelisted
+ * payment handlers can be called through executeFinalCall().
  */
 contract KiraSwapExecutor is Ownable {
     using SafeERC20 for IERC20;
@@ -26,6 +27,8 @@ contract KiraSwapExecutor is Ownable {
     error NotGateway();
     error ZeroRouter();
     error RouterNotApproved();
+    error ZeroHandler();
+    error HandlerNotApproved();
     error ZeroAmountIn();
     error SwapFailed();
     error InsufficientOutput();
@@ -35,6 +38,8 @@ contract KiraSwapExecutor is Ownable {
 
     event RouterAdded(address indexed router);
     event RouterRemoved(address indexed router);
+    event HandlerAdded(address indexed handler);
+    event HandlerRemoved(address indexed handler);
 
     /* ================ State ================ */
 
@@ -43,6 +48,9 @@ contract KiraSwapExecutor is Ownable {
 
     /// Routers that swap() is permitted to call.
     mapping(address => bool) public approvedRouters;
+
+    /// Payment handlers that executeFinalCall() is permitted to call.
+    mapping(address => bool) public approvedHandlers;
 
     /* ================ Constructor ================ */
 
@@ -62,7 +70,7 @@ contract KiraSwapExecutor is Ownable {
         _;
     }
 
-    /* ================ Admin — router whitelist ================ */
+    /* ================ Admin — whitelist ================ */
 
     /**
      * @notice Adds a router to the approved whitelist.
@@ -81,6 +89,25 @@ contract KiraSwapExecutor is Ownable {
     function removeRouter(address router) external onlyOwner {
         approvedRouters[router] = false;
         emit RouterRemoved(router);
+    }
+
+    /**
+     * @notice Adds a payment handler to the approved whitelist.
+     * @param handler  Payment handler contract address to approve.
+     */
+    function addHandler(address handler) external onlyOwner {
+        require(handler != address(0), ZeroHandler());
+        approvedHandlers[handler] = true;
+        emit HandlerAdded(handler);
+    }
+
+    /**
+     * @notice Removes a payment handler from the approved whitelist.
+     * @param handler  Payment handler contract address to remove.
+     */
+    function removeHandler(address handler) external onlyOwner {
+        approvedHandlers[handler] = false;
+        emit HandlerRemoved(handler);
     }
 
     /* ================ Gateway — execution ================ */
@@ -124,26 +151,40 @@ contract KiraSwapExecutor is Ownable {
     }
 
     /**
-     * @notice Approves and calls a payment handler with the given token and data.
-     *         If the call fails, tokens are sent to refundAddr instead.
-     * @param to            Payment handler contract address.
-     * @param data          Calldata to forward to the payment handler.
-     * @param tokenAmount   Token and amount to approve to the payment handler.
-     * @param refundAddr    Fallback recipient if the payment handler call fails.
+     * @notice Calls an approved payment handler with raw calldata (`extraData`).
+     *         Tokens must be in this contract before calling.
+     * @dev For ERC20: the handler is approved for exactly `tokenAmount.amount` before
+     *      the call; the handler must pull funds via transferFrom within the call.
+     *      The approval is reset to zero immediately after.
+     *      For native ETH: `tokenAmount.amount` is forwarded as msg.value.
+     *      Any funds remaining after the call are swept to `refundAddr`.
+     *
+     * @param to            Approved payment handler contract address.
+     * @param extraData     Full calldata for the handler, encoded at payment creation time.
+     * @param tokenAmount   Token and settled amount to deliver to the handler.
+     * @param refundAddr    Recipient of any funds remaining after the handler call.
      */
     function executeFinalCall(
         address to,
-        bytes calldata data,
+        bytes calldata extraData,
         TokenAmount calldata tokenAmount,
         address payable refundAddr
     ) external onlyGateway {
-        TokenUtils.approve(tokenAmount.token, to, tokenAmount.amount);
-        (bool success,) = to.call(data);
-        TokenUtils.approve(tokenAmount.token, to, 0);
+        require(approvedHandlers[to], HandlerNotApproved());
 
-        if (!success) {
-            TokenUtils.transfer(tokenAmount.token, refundAddr, tokenAmount.amount);
+        bool success;
+        if (address(tokenAmount.token) == address(0)) {
+            // Native ETH: send msg.value
+            (success,) = to.call{value: tokenAmount.amount}(extraData);
+        } else {
+            // ERC20: approve handler, call, reset approval
+            TokenUtils.approve(tokenAmount.token, to, tokenAmount.amount);
+            (success,) = to.call(extraData);
+            TokenUtils.approve(tokenAmount.token, to, 0);
         }
+
+        // Send any funds left in the executor to the refund address.
+        TokenUtils.transferBalance({token: tokenAmount.token, recipient: refundAddr});
     }
 
     /// @notice Accept native token (ETH) deposits.

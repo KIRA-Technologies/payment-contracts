@@ -95,13 +95,12 @@ contract KiraBridger is IKiraBridger, Ownable {
     /* ================ Admin — adapter registry ================ */
 
     /**
-     * @notice Registers or replaces the bridge adapter for a destination chain.
+     * @notice Registers, replaces, or removes the bridge adapter for a destination chain.
+     *         Pass adapter = address(0) to remove support for a chain entirely.
      * @param chainId  Destination chain ID to configure.
-     * @param adapter  New adapter implementing IKiraBridger.
+     * @param adapter  New adapter implementing IKiraBridger, or address(0) to remove.
      */
     function setChainAdapter(uint256 chainId, IKiraBridger adapter) external onlyOwner {
-        require(address(adapter) != address(0), ZeroAdapter());
-
         address old = address(chainAdapters[chainId]);
         chainAdapters[chainId] = adapter;
 

@@ -37,9 +37,10 @@ contract KiraPayPricer is IKiraPayPricer {
             return false;
         }
 
-        // Create the message hash from the price data
-        bytes32 messageHash =
-            keccak256(abi.encodePacked(priceData.token, priceData.priceUsd, priceData.timestamp, block.chainid));
+        // Create the message hash from the price data.
+        bytes32 messageHash = keccak256(
+            abi.encodePacked(address(this), priceData.token, priceData.priceUsd, priceData.timestamp, block.chainid)
+        );
 
         // Convert to Ethereum signed message hash (EIP-191)
         bytes32 ethSignedMessageHash = messageHash.toEthSignedMessageHash();
