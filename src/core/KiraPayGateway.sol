@@ -3,6 +3,7 @@ pragma solidity ^0.8.28;
 
 import "openzeppelin-contracts/contracts/access/Ownable.sol";
 import "openzeppelin-contracts/contracts/proxy/Clones.sol";
+import "openzeppelin-contracts/contracts/utils/ReentrancyGuardTransient.sol";
 
 import "./KiraBridgeLanding.sol";
 import "./KiraInvoice.sol";
@@ -37,7 +38,7 @@ enum InvoiceState {
  *      The executor injects token and amount at delivery time via IKiraFinalHandler.
  *      On handler failure, tokens fall back to the recipient.
  */
-contract KiraPayGateway is Ownable {
+contract KiraPayGateway is Ownable, ReentrancyGuardTransient {
     /* ================ Errors ================ */
 
     error ZeroAddress();
@@ -60,6 +61,7 @@ contract KiraPayGateway is Ownable {
     error SelfCallForbidden();
     error SameChainFinish();
     error TokenMismatchRequiresSwap();
+    error NotOwnerOrGuardian();
 
     /* ================ Events ================ */
 
@@ -76,6 +78,7 @@ contract KiraPayGateway is Ownable {
     event RelayerSet(address indexed relayer, bool allowed);
     event GatewayPaused(address indexed by);
     event GatewayUnpaused(address indexed by);
+    event GuardianSet(address indexed oldGuardian, address indexed newGuardian);
 
     /* ================ State ================ */
 
@@ -103,7 +106,12 @@ contract KiraPayGateway is Ownable {
 
     // --- Access control ---
 
+    /// @notice Paused state of the gateway.
     bool public paused;
+    /// @notice Guardian address. Can call pause() for fast incident response.
+    /// @dev Cannot unpause or touch any funds. Safe to be a hot wallet or monitoring bot.
+    address public guardian;
+    /// @notice Mapping of relayer addresses to their allowed status.
     mapping(address => bool) public isRelayer;
 
     // --- Invoice state (per chain) ---
@@ -174,6 +182,11 @@ contract KiraPayGateway is Ownable {
         _;
     }
 
+    modifier onlyOwnerOrGuardian() {
+        require(msg.sender == owner() || msg.sender == guardian, NotOwnerOrGuardian());
+        _;
+    }
+
     modifier whenNotPaused() {
         require(!paused, ContractPaused());
         _;
@@ -181,34 +194,9 @@ contract KiraPayGateway is Ownable {
 
     /* ================ Admin ================ */
 
-    function setExecutor(KiraSwapExecutor _executor) external onlyOwner {
-        require(address(_executor) != address(0), ZeroAddress());
-        executor = _executor;
-    }
-
     function setPricer(IKiraPayPricer _pricer) external onlyOwner {
         require(address(_pricer) != address(0), ZeroAddress());
         pricer = _pricer;
-    }
-
-    function setInvoiceFactory(KiraInvoiceFactory _factory) external onlyOwner {
-        require(address(_factory) != address(0), ZeroAddress());
-        invoiceFactory = _factory;
-    }
-
-    function setVaultFactory(KiraReusableVaultFactory _factory) external onlyOwner {
-        require(address(_factory) != address(0), ZeroAddress());
-        vaultFactory = _factory;
-    }
-
-    function setBridger(IKiraBridger _bridger) external onlyOwner {
-        require(address(_bridger) != address(0), ZeroAddress());
-        kiraBridger = _bridger;
-    }
-
-    function setDefaultSlippageBps(uint256 _slippageBps) external onlyOwner {
-        require(_slippageBps <= 10_000, SlippageTooHigh());
-        defaultSlippageBps = _slippageBps;
     }
 
     function setRelayer(address relayer, bool allowed) external onlyOwner {
@@ -217,8 +205,18 @@ contract KiraPayGateway is Ownable {
         emit RelayerSet(relayer, allowed);
     }
 
+    function setDefaultSlippageBps(uint256 _slippageBps) external onlyOwner {
+        require(_slippageBps <= 10_000, SlippageTooHigh());
+        defaultSlippageBps = _slippageBps;
+    }
+
+    function setGuardian(address _guardian) external onlyOwner {
+        emit GuardianSet(guardian, _guardian);
+        guardian = _guardian;
+    }
+
     /// @notice Pauses all relayer-facing functions. Refund functions remain callable.
-    function pause() external onlyOwner {
+    function pause() external onlyOwnerOrGuardian {
         paused = true;
         emit GatewayPaused(msg.sender);
     }
@@ -253,7 +251,7 @@ contract KiraPayGateway is Ownable {
         PriceData calldata secondTokenPrice,
         SwapRoute calldata swapRoute,
         bytes calldata bridgeExtraData
-    ) external onlyRelayer whenNotPaused {
+    ) external onlyRelayer whenNotPaused nonReentrant {
         bytes32 invoiceHash = keccak256(abi.encode(invoice));
         require(invoiceStates[invoiceHash] == InvoiceState.UNSEEN, InvoiceAlreadyProcessed());
         require(invoice.expiresAt == 0 || block.timestamp < invoice.expiresAt, InvoiceExpired());
@@ -278,7 +276,8 @@ contract KiraPayGateway is Ownable {
             invoiceStates[invoiceHash] = InvoiceState.COMPLETE;
             _deliver(invoice.toToken, invoice.recipientAddress, invoice.finalCallData);
         } else {
-            // Cross-chain: forward to bridge. Destination is the invoice vault on
+            invoiceStates[invoiceHash] = InvoiceState.PROCESSING;
+            // Cross-chain: forward to bridge
             IERC20 bridgeToken = swapRoute.router != address(0) ? swapRoute.tokenOut : paymentToken;
             _bridgeOut(
                 invoice.toChainId,
@@ -288,7 +287,6 @@ contract KiraPayGateway is Ownable {
                 bridgeExtraData,
                 bridgeToken
             );
-            invoiceStates[invoiceHash] = InvoiceState.PROCESSING;
         }
 
         emit InvoiceProcessed(invoiceHash, vaultAddr, invoiceStates[invoiceHash]);
@@ -299,7 +297,7 @@ contract KiraPayGateway is Ownable {
      *         without waiting for bridge settlement. The relayer is repaid at claimInvoice with the bridged funds.
      * @param invoice  The invoice to fast-finish. Must not be claimed or already fast-finished.
      */
-    function fastFinishInvoice(Invoice calldata invoice) external onlyRelayer whenNotPaused {
+    function fastFinishInvoice(Invoice calldata invoice) external onlyRelayer whenNotPaused nonReentrant {
         require(invoice.toChainId == block.chainid, SameChainFinish());
         bytes32 invoiceHash = keccak256(abi.encode(invoice));
         require(invoiceStates[invoiceHash] != InvoiceState.COMPLETE, InvoiceAlreadyClaimed());
@@ -331,7 +329,7 @@ contract KiraPayGateway is Ownable {
         PriceData calldata bridgeTokenOutPrice,
         PriceData calldata toTokenPrice,
         SwapRoute calldata swapRoute
-    ) external onlyRelayer whenNotPaused {
+    ) external onlyRelayer whenNotPaused nonReentrant {
         bytes32 invoiceHash = keccak256(abi.encode(invoice));
         require(invoiceStates[invoiceHash] != InvoiceState.COMPLETE, InvoiceAlreadyClaimed());
 
@@ -405,7 +403,7 @@ contract KiraPayGateway is Ownable {
         PriceData calldata secondTokenPrice,
         SwapRoute calldata swapRoute,
         bytes calldata bridgeExtraData
-    ) external onlyRelayer whenNotPaused {
+    ) external onlyRelayer whenNotPaused nonReentrant {
         // Deploy vault if not yet deployed; sweep payment token to gateway.
         address vaultAddr = vaultFactory.createReusableVault(params);
         KiraReusableVault(payable(vaultAddr)).sweep(params, paymentToken, payable(address(this)));
@@ -461,7 +459,7 @@ contract KiraPayGateway is Ownable {
         uint256 amountToDeliver,
         PriceData calldata bridgeTokenOutPrice,
         PriceData calldata toTokenPrice
-    ) external onlyRelayer whenNotPaused {
+    ) external onlyRelayer whenNotPaused nonReentrant {
         require(params.toChainId == block.chainid, SameChainFinish());
         address landingAddr = _landingAddress(landing);
         require(!landingClaimed[landingAddr], landingAlreadyClaimed());
@@ -501,7 +499,7 @@ contract KiraPayGateway is Ownable {
         PriceData calldata bridgeTokenOutPrice,
         PriceData calldata toTokenPrice,
         SwapRoute calldata swapRoute
-    ) external onlyRelayer whenNotPaused {
+    ) external onlyRelayer whenNotPaused nonReentrant {
         address landingAddr = _landingAddress(landing);
         require(!landingClaimed[landingAddr], landingAlreadyClaimed());
 
