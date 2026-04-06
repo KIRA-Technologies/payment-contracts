@@ -1,9 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity ^0.8.28;
 
-import "../libraries/TokenUtils.sol";
+import {TokenAmount} from "../libraries/TokenUtils.sol";
 
-/// @notice Unified bridge interface used by KiraPayGateway.
+/**
+ * @author KIRA Technologies Limited
+ * @notice Central outbound bridge router for KiraPayGateway.
+ *         Gateway calls sendToChain(), KiraBridger looks up the per-chain
+ *         adapter and delegates. The gateway never imports adapter-specific types.
+ *         Adding a new bridge protocol never requires touching the gateway.
+ * @dev This contract only bridges ERC20 tokens. A pre-swap from native token to ERC20
+ *      is always required for cross-chain native token transfers.
+ */
 interface IKiraBridger {
     /* ================ Events ================ */
 
@@ -27,7 +35,8 @@ interface IKiraBridger {
 
     /**
      * @notice Returns the input token and amount required to bridge so that
-     * exactly bridgeTokenOut arrives on the destination chain.
+     *         exactly bridgeTokenOut arrives on the destination chain.
+     *         Delegates to the registered adapter for toChainId.
      * @param toChainId       Destination chain ID.
      * @param bridgeTokenOut  Token and amount that must arrive on destination.
      * @return bridgeTokenIn  Token to send into the bridge on the source chain.
@@ -40,11 +49,13 @@ interface IKiraBridger {
 
     /**
      * @notice Initiates a bridge transfer to the destination chain.
+     *         Approves the adapter for the required input amount, then delegates.
+     *         Tokens must already be held by this contract before calling.
      * @param toChainId       Destination chain ID.
      * @param toAddress       Recipient on the destination chain.
      * @param bridgeTokenOut  Token and exact amount to deliver on destination.
      * @param refundAddress   Where to refund tokens if the bridge fails.
-     * @param extraData       Bridge-specific encoded parameters.
+     * @param extraData       Bridge-specific encoded parameters forwarded to adapter.
      */
     function sendToChain(
         uint256 toChainId,

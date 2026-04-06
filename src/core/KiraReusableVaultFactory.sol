@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity ^0.8.28;
 
-import "openzeppelin-contracts/contracts/proxy/Clones.sol";
-
-import "../libraries/KiraPayTypes.sol";
-import "./KiraReusableVault.sol";
+import {Clones} from "openzeppelin-contracts/contracts/proxy/Clones.sol";
+import {ReusableVaultParams} from "../libraries/KiraPayTypes.sol";
+import {KiraReusableVault} from "./KiraReusableVault.sol";
 
 /**
  * @notice Deploys KiraReusableVault clones at deterministic addresses via EIP-1167.

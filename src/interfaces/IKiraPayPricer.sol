@@ -5,8 +5,6 @@
 
 pragma solidity ^0.8.28;
 
-import "../libraries/TokenUtils.sol";
-
 struct PriceData {
     address token;
     uint256 priceUsd; // price of token in USD with 18 decimals
@@ -14,7 +12,10 @@ struct PriceData {
     bytes signature;
 }
 
-/// @notice Validates price data signature is from a trusted source.
+/**
+ * @author KIRA Technologies Limited
+ * @notice Validates price data signature is from a trusted source.
+ */
 interface IKiraPayPricer {
     /* ================ Errors ================ */
 

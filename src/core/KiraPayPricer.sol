@@ -5,12 +5,14 @@
 
 pragma solidity ^0.8.28;
 
-import "openzeppelin-contracts/contracts/utils/cryptography/ECDSA.sol";
-import "openzeppelin-contracts/contracts/utils/cryptography/MessageHashUtils.sol";
+import {ECDSA} from "openzeppelin-contracts/contracts/utils/cryptography/ECDSA.sol";
+import {MessageHashUtils} from "openzeppelin-contracts/contracts/utils/cryptography/MessageHashUtils.sol";
+import {IKiraPayPricer, PriceData} from "../interfaces/IKiraPayPricer.sol";
 
-import "../interfaces/IKiraPayPricer.sol";
-
-/// @notice Validates price data signatures from a trusted signer.
+/**
+ * @author KIRA Technologies Limited
+ * @notice Validates price data signatures from a trusted signer.
+ */
 contract KiraPayPricer is IKiraPayPricer {
     using ECDSA for bytes32;
     using MessageHashUtils for bytes32;

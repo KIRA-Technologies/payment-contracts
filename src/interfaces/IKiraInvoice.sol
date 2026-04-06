@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity ^0.8.28;
+
+import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
+import {Invoice} from "../libraries/KiraPayTypes.sol";
+
+/**
+ * @author KIRA Technologies Limited
+ * @notice Minimal fund-holding contract for a single invoice.
+ *         Deployed as an EIP-1167 minimal clone by KiraInvoiceFactory.
+ *         Holds payer deposits until the gateway sweeps them for processing.
+ *
+ * @dev One vault per invoice. The vault address is deterministic from the invoice
+ *      struct — payers can derive the deposit address off-chain without any on-chain call.
+ */
+interface IKiraInvoice {
+    /* ================ Errors ================ */
+
+    error AlreadyInitialized();
+    error ZeroGateway();
+    error ZeroInvoiceHash();
+    error NotGateway();
+    error InvoiceHashMismatch();
+
+    /* ================ State getters ================ */
+
+    /// keccak256(abi.encode(invoice)) — set once at clone initialization, never changes.
+    function invoiceHash() external view returns (bytes32);
+
+    /// KiraPayGateway address — the only caller allowed to sweep funds.
+    function gateway() external view returns (address);
+
+    /* ================ Gateway — sweep ================ */
+
+    /**
+     * @notice Validates the invoice and transfers the token balance to the recipient.
+     *         Called by the gateway when processing a payment.
+     * @param invoice    The invoice this vault was deployed for. Must hash to the stored invoiceHash.
+     * @param token      Token to sweep. Pass address(0) to include native ETH.
+     * @param recipient  Destination for all swept balances.
+     */
+    function sweep(Invoice calldata invoice, IERC20 token, address payable recipient) external;
+}

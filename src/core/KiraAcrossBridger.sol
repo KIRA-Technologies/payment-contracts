@@ -5,12 +5,11 @@
 
 pragma solidity ^0.8.28;
 
-import "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
-import "openzeppelin-contracts/contracts/token/ERC20/utils/SafeERC20.sol";
-
-import "../interfaces/IKiraBridger.sol";
-import "../bridgers/IV3SpokePool.sol";
-import "./KiraBridger.sol";
+import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
+import {SafeERC20} from "openzeppelin-contracts/contracts/token/ERC20/utils/SafeERC20.sol";
+import {IKiraBridger} from "../interfaces/IKiraBridger.sol";
+import {IV3SpokePool} from "../bridgers/IV3SpokePool.sol";
+import {TokenAmount} from "../libraries/TokenUtils.sol";
 
 /**
  * @notice Across Protocol outbound adapter for KiraBridger.
@@ -67,8 +66,8 @@ contract KiraAcrossBridger is IKiraBridger {
     /// Across SpokePool contract address for this chain.
     IV3SpokePool public immutable SPOKE_POOL;
 
-    /// KiraBridger contract
-    KiraBridger public kiraBridger;
+    /// KiraBridger contract address
+    address public immutable KIRA_BRIDGER;
 
     /// Mapping destination chainId to the bridge route for that chain.
     mapping(uint256 toChainId => AcrossBridgeRoute bridgeRoute) public bridgeRouteMapping;
@@ -77,12 +76,12 @@ contract KiraAcrossBridger is IKiraBridger {
 
     constructor(
         IV3SpokePool _spokePool,
-        KiraBridger _kiraBridger,
+        address _kiraBridger,
         uint256[] memory _toChainIds,
         AcrossBridgeRoute[] memory _bridgeRoutes
     ) {
         SPOKE_POOL = _spokePool;
-        kiraBridger = _kiraBridger;
+        KIRA_BRIDGER = _kiraBridger;
         uint256 n = _toChainIds.length;
         require(n == _bridgeRoutes.length, WrongBridgeRoutesLength());
         for (uint256 i = 0; i < n; ++i) {
@@ -93,20 +92,13 @@ contract KiraAcrossBridger is IKiraBridger {
     /* ================ Modifiers ================ */
 
     modifier onlyKiraBridger() {
-        require(msg.sender == address(kiraBridger), NotKiraBridger());
+        require(msg.sender == KIRA_BRIDGER, NotKiraBridger());
         _;
     }
 
     /* ================ IKiraBridger — outbound ================ */
 
-    /**
-     * @notice Returns the input token and amount required to bridge so that
-     *         exactly bridgeTokenOut arrives on the destination chain.
-     * @param toChainId       Destination chain ID.
-     * @param bridgeTokenOut  Token and amount that must arrive on destination.
-     * @return bridgeTokenIn  Token to send into the bridge on the source chain.
-     * @return inAmount       Amount of bridgeTokenIn required.
-     */
+    /// @inheritdoc IKiraBridger
     function getBridgeTokenIn(uint256 toChainId, TokenAmount calldata bridgeTokenOut)
         public
         view
@@ -115,16 +107,7 @@ contract KiraAcrossBridger is IKiraBridger {
         (bridgeTokenIn, inAmount) = _getBridgeData(toChainId, bridgeTokenOut);
     }
 
-    /**
-     * @notice Initiates a bridge transfer to the destination chain via Across.
-     *         Pulls bridgeTokenIn from msg.sender (KiraBridger), approves
-     *         the SpokePool, and calls depositV3.
-     * @param toChainId       Destination chain ID.
-     * @param toAddress       Recipient on the destination chain.
-     * @param bridgeTokenOut  Token and exact amount to deliver on destination.
-     * @param refundAddress   Where Across refunds if the deposit expires.
-     * @param extraData       ABI-encoded ExtraData (Across quote parameters + message).
-     */
+    /// @inheritdoc IKiraBridger
     function sendToChain(
         uint256 toChainId,
         address toAddress,

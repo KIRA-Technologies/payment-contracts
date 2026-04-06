@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity ^0.8.28;
 
-import "./TokenUtils.sol";
+import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
+import {TokenAmount} from "./TokenUtils.sol";
 
 /**
  * @notice A one-time payment request. Uniquely identifies an invoice vault

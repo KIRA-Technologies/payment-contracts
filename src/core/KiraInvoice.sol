@@ -1,26 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity ^0.8.28;
 
-import "../libraries/TokenUtils.sol";
-import "../libraries/KiraPayTypes.sol";
+import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
+import {IKiraInvoice} from "../interfaces/IKiraInvoice.sol";
+import {Invoice} from "../libraries/KiraPayTypes.sol";
+import {TokenUtils, NativeTransfer} from "../libraries/TokenUtils.sol";
 
 /**
+ * @author KIRA Technologies Limited
  * @notice Minimal fund-holding contract for a single invoice.
- *         Deployed as an EIP-1167 minimal clone by KiraInvoiceFactory.
- *         Holds payer deposits until the gateway sweeps them for processing.
- *
- * @dev One vault per invoice. The vault address is deterministic from the invoice
- *      struct — payers can derive the deposit address off-chain without any on-chain call.
  */
-contract KiraInvoice {
-    /* ================ Errors ================ */
-
-    error AlreadyInitialized();
-    error ZeroGateway();
-    error ZeroInvoiceHash();
-    error NotGateway();
-    error InvoiceHashMismatch();
-
+contract KiraInvoice is IKiraInvoice {
     /* ================ State ================ */
 
     /// keccak256(abi.encode(invoice)) — set once at clone initialization, never changes.
@@ -53,13 +43,7 @@ contract KiraInvoice {
 
     /* ================ Gateway — sweep ================ */
 
-    /**
-     * @notice Validates the invoice and transfers the token balance to the recipient.
-     *         Called by the gateway when processing a payment.
-     * @param invoice    The invoice this vault was deployed for. Must hash to the stored invoiceHash.
-     * @param token      Token to sweep. Pass address(0) to include native ETH.
-     * @param recipient  Destination for all swept balances.
-     */
+    /// @inheritdoc IKiraInvoice
     function sweep(Invoice calldata invoice, IERC20 token, address payable recipient) external onlyGateway {
         require(keccak256(abi.encode(invoice)) == invoiceHash, InvoiceHashMismatch());
         TokenUtils.transferBalance(token, recipient);
