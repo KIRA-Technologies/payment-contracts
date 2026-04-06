@@ -94,11 +94,9 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
         uint256 balanceAfter = TokenUtils.getBalanceOf(route.tokenOut, address(this));
         amountOut = balanceAfter - balanceBefore;
         require(amountOut >= route.minAmountOut, InsufficientOutput());
-    }
 
-    /// @inheritdoc IKiraSwapExecutor
-    function sweepTo(IERC20 token, address payable recipient) external onlyGateway returns (uint256 amount) {
-        return TokenUtils.transferBalance(token, recipient);
+        // Transfer the minimum output amount to the gateway.
+        TokenUtils.transfer(route.tokenOut, payable(GATEWAY), route.minAmountOut);
     }
 
     /// @inheritdoc IKiraSwapExecutor

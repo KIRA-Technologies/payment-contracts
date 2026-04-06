@@ -86,15 +86,6 @@ interface IKiraSwapExecutor {
     function swap(SwapRoute calldata route) external returns (uint256 amountOut);
 
     /**
-     * @notice Transfers the full balance of a token to a recipient.
-     *         Called by the gateway after a swap to pull output tokens out.
-     * @param token      Token to sweep (zero address = native ETH).
-     * @param recipient  Destination address.
-     * @return amount    Amount swept.
-     */
-    function sweepTo(IERC20 token, address payable recipient) external returns (uint256 amount);
-
-    /**
      * @notice Calls an approved payment handler with raw calldata (`extraData`).
      *         Tokens must be in this contract before calling.
      * @dev For ERC20: the handler is approved for exactly `tokenAmount.amount` before

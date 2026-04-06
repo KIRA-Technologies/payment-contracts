@@ -461,7 +461,6 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
 
         TokenUtils.transfer(sellToken, payable(address(executor)), sellAmount);
         executor.swap(route);
-        executor.sweepTo(route.tokenOut, payable(address(this)));
     }
 
     /**
