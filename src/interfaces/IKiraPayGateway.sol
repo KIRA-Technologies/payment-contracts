@@ -3,7 +3,9 @@ pragma solidity ^0.8.28;
 
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 import {IKiraBridger} from "./IKiraBridger.sol";
+import {IKiraInvoiceFactory} from "./IKiraInvoiceFactory.sol";
 import {IKiraPayPricer, PriceData} from "./IKiraPayPricer.sol";
+import {IKiraReusableVaultFactory} from "./IKiraReusableVaultFactory.sol";
 import {IKiraSwapExecutor} from "./IKiraSwapExecutor.sol";
 import "../libraries/KiraPayTypes.sol";
 import {TokenAmount} from "../libraries/TokenUtils.sol";
@@ -19,6 +21,10 @@ enum InvoiceState {
 /**
  * @author KIRA Technologies Limited
  * @notice Central orchestrator for Kira invoice and reusable vault payment flows.
+ *
+ * WARNING: Never approve tokens directly to this contract. Never transfer
+ * tokens to this contract as a standalone transaction. Such tokens can be
+ * stolen by anyone. Users should only interact by sending funds to a vault address.
  *
  * Handles both same-chain and cross-chain payments.
  * Cross-chain transfers use a bridge-and-claim pattern with optional fast-finish:
@@ -42,7 +48,7 @@ interface IKiraPayGateway {
     error InvoiceAlreadyClaimed();
     error InvoiceAlreadyFastFinished();
     error VaultNotExpired();
-    error VaultExpiresAtZero();
+    error VaultExpired();
     error landingAlreadyUsed();
     error landingAlreadyClaimed();
     error landingAlreadyFastFinished();
@@ -50,9 +56,14 @@ interface IKiraPayGateway {
     error InvalidPrice();
     error SlippageTooHigh();
     error SelfCallForbidden();
-    error SameChainFinish();
-    error TokenMismatchRequiresSwap();
+    error WrongChain();
+    error TokenMismatch();
+    error AmountsMismatch();
     error NotOwnerOrGuardian();
+    error SwapOutputTooLow();
+    error InsufficientAmount();
+    error NotPaidAmount();
+    error SurplusRecipientMismatch();
 
     /* ================ Events ================ */
 
@@ -71,7 +82,7 @@ interface IKiraPayGateway {
     event GatewayPaused(address indexed by);
     event GatewayUnpaused(address indexed by);
 
-    /* ================ State getters ================ */
+    /* ================ View functions ================ */
 
     /**
      * @notice KiraBridgeLanding implementation deployed at construction.
@@ -88,6 +99,16 @@ interface IKiraPayGateway {
      * @notice IKiraPayPricer — validates signed price data.
      */
     function pricer() external view returns (IKiraPayPricer);
+
+    /**
+     * @notice IKiraInvoiceFactory — deploys invoice vault clones.
+     */
+    function invoiceFactory() external view returns (IKiraInvoiceFactory);
+
+    /**
+     * @notice IKiraReusableVaultFactory — deploys reusable vault clones.
+     */
+    function vaultFactory() external view returns (IKiraReusableVaultFactory);
 
     /**
      * @notice IKiraBridger — routes outbound bridge transfers.
@@ -155,6 +176,20 @@ interface IKiraPayGateway {
      */
     function landingClaimed(address landingAddr) external view returns (bool);
 
+    /**
+     * @notice Returns true if the invoice is expired. expiresAt == 0 is always considered expired.
+     * @param invoice  The invoice to check.
+     * @return Whether the invoice has expired.
+     */
+    function isInvoiceExpired(Invoice calldata invoice) external view returns (bool);
+
+    /**
+     * @notice Returns true if the vault is expired. expiresAt == 0 is always considered expired.
+     * @param params  The vault params to check.
+     * @return Whether the vault has expired.
+     */
+    function isVaultExpired(ReusableVaultParams calldata params) external view returns (bool);
+
     /* ================ Admin ================ */
 
     /**
@@ -208,6 +243,7 @@ interface IKiraPayGateway {
      * @param secondTokenPrice   Signed price for swapRoute.tokenOut:
      *                           cross-chain = bridgeTokenIn price, same-chain  = toToken price.
      * @param swapRoute          Swap from paymentToken → bridgeTokenIn (cross) or toToken (same-chain).
+     *                           `swapRoute.tokenOut` must match the buy token (bridgeTokenIn or invoice.toToken).
      *                           Pass router = address(0) to skip swap.
      * @param bridgeExtraData    Bridge-specific parameters forwarded to KiraBridger.
      */
@@ -235,7 +271,7 @@ interface IKiraPayGateway {
      * @param bridgeTokenOut       The token and amount the bridge delivered to the vault.
      * @param bridgeTokenOutPrice  Signed price for bridgeTokenOut.token.
      * @param toTokenPrice         Signed price for invoice.toToken.
-     * @param swapRoute            Swap from bridgeToken → toToken.
+     * @param swapRoute            Swap from bridgeToken → toToken; `tokenOut` must be invoice.toToken.
      *                             Pass router = address(0) to skip swap (requires bridgeToken == toToken).
      */
     function claimInvoice(
@@ -261,20 +297,26 @@ interface IKiraPayGateway {
     /**
      * @notice SOURCE CHAIN. Sweeps the reusable vault, optionally swaps,
      *         then bridges to the destination chain or delivers directly.
+     *         Reverts if the vault has expired (isVaultExpired returns true).
      * @dev The bridge recipient (landing address) is deterministic from BridgeLandingParams,
      *      so the relayer can compute it off-chain before calling.
      * @param params             Reusable vault params identifying the vault.
      * @param paymentToken       Token to sweep from the vault.
+     * @param paidAmount         Exact amount to sweep from the vault, taken from the deposit event off-chain.
+     *                           Pins the sweep to a single transfer event so concurrent deposits
+     *                           from other payers remain in the vault for their own transfer event.
+     *                           If swap is required, the paidAmount is the amountIn of the swap.
      * @param bridgeTokenOut     Token and amount to deliver on the destination chain.
      * @param relaySalt          Unique salt per transfer; prevents landing-address reuse.
      * @param paymentTokenPrice  Signed price for paymentToken.
-     * @param secondTokenPrice   Signed price for swapRoute.tokenOut.
-     * @param swapRoute          Swap from paymentToken → bridgeTokenIn (or toToken for same-chain).
+     * @param secondTokenPrice   Signed price for swapRoute.tokenOut (must match that token).
+     * @param swapRoute          Swap from paymentToken → bridgeTokenIn (or toToken for same-chain); set `tokenOut` accordingly.
      * @param bridgeExtraData    Bridge-specific parameters forwarded to KiraBridger.
      */
     function startVaultTransfer(
         ReusableVaultParams calldata params,
         IERC20 paymentToken,
+        uint256 paidAmount,
         TokenAmount calldata bridgeTokenOut,
         bytes32 relaySalt,
         PriceData calldata paymentTokenPrice,
@@ -307,8 +349,8 @@ interface IKiraPayGateway {
      * @param params               Vault params that define the delivery target.
      * @param bridgeTokenOutPrice  Signed price for landing.bridgeTokenOut.token.
      * @param toTokenPrice         Signed price for params.toToken.
-     * @param swapRoute            Swap from bridgeToken → toToken. Pass router = address(0)
-     *                             to skip swap (requires bridgeToken == toToken).
+     * @param swapRoute            Swap from bridgeToken → toToken; `tokenOut` must be params.toToken.
+     *                             Pass router = address(0) to skip swap (requires bridgeToken == toToken).
      */
     function claimVaultTransfer(
         BridgeLandingParams calldata landing,
@@ -321,7 +363,9 @@ interface IKiraPayGateway {
     /**
      * @notice ANY CHAIN. Refunds all listed tokens from an expired vault to params.refundAddress.
      * @dev NOT gated by whenNotPaused — refunds must remain callable even when the gateway is paused.
-     * @param params  The vault params. expiresAt must be nonzero and in the past.
+     *      Reverts with VaultNotExpired if isVaultExpired returns false.
+     *      expiresAt == 0 is treated as expired and allows an immediate refund.
+     * @param params  The vault params.
      * @param tokens  Tokens to sweep back (include address(0) for native ETH).
      */
     function refundVault(ReusableVaultParams calldata params, IERC20[] calldata tokens) external;

@@ -139,6 +139,7 @@ contract KiraAcrossBridger is IKiraBridger {
             exclusivityDeadline: extra.exclusivityDeadline,
             message: extra.message
         });
+        IERC20(inToken).forceApprove({spender: address(SPOKE_POOL), value: 0});
 
         emit BridgeInitiated({
             fromAddress: msg.sender,

@@ -11,6 +11,10 @@ import {TokenUtils, TokenAmount} from "../libraries/TokenUtils.sol";
 /**
  * @author KIRA Technologies Limited
  * @notice Swap executor for KiraPayGateway.
+ *
+ * WARNING: Never approve tokens directly to this contract. Never transfer
+ * tokens to this contract as a standalone transaction. Such tokens can be
+ * stolen by anyone. Users should only interact by sending funds to a vault address.
  */
 contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
     using SafeERC20 for IERC20;
@@ -20,7 +24,7 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
     /// Gateway address — the only caller allowed to execute swaps and sweeps.
     address public immutable GATEWAY;
 
-    /// Routers that swap() is permitted to call.
+    /// Routers that swapAndTransfer() is permitted to call.
     mapping(address => bool) public approvedRouters;
 
     /// Payment handlers that executeFinalCall() is permitted to call.
@@ -75,9 +79,14 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
     /* ================ Gateway — execution ================ */
 
     /// @inheritdoc IKiraSwapExecutor
-    function swap(SwapRoute calldata route) external onlyGateway returns (uint256 amountOut) {
+    function swapAndTransfer(
+        SwapRoute calldata route,
+        uint256 minSwapAmountOut,
+        address recipient,
+        bytes calldata finalCallData,
+        bool isInvoice
+    ) external onlyGateway returns (uint256 amountToProcess) {
         require(approvedRouters[route.router], RouterNotApproved());
-        require(route.amountIn > 0, ZeroAmountIn());
 
         uint256 balanceBefore = TokenUtils.getBalanceOf(route.tokenOut, address(this));
 
@@ -92,35 +101,73 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
         }
 
         uint256 balanceAfter = TokenUtils.getBalanceOf(route.tokenOut, address(this));
-        amountOut = balanceAfter - balanceBefore;
-        require(amountOut >= route.minAmountOut, InsufficientOutput());
+        uint256 amountOut = balanceAfter - balanceBefore;
+        require(amountOut >= minSwapAmountOut, InsufficientOutput());
 
-        // Transfer the minimum output amount to the gateway.
-        TokenUtils.transfer(route.tokenOut, payable(GATEWAY), route.minAmountOut);
+        if (isInvoice) {
+            //------ INVOICE PAYMENT ------//
+
+            amountToProcess = minSwapAmountOut;
+
+            if (finalCallData.length > 0) {
+                // Same chain payment, with swap, with final call
+                uint256 surplus = balanceAfter - amountToProcess;
+                if (surplus > 0) {
+                    TokenUtils.transfer(route.tokenOut, payable(route.surplusRecipient), surplus);
+                }
+                executeFinalCall(finalCallData, route.tokenOut, amountToProcess, payable(recipient));
+            } else {
+                // Two scenarios fall under this:
+                // 1. Same chain payment, with swap, no final call (recipient is the invoice owner)
+                // 2. Cross chain payment, with swap (recipient is the Gateway)
+
+                // Transfer the minimum output amount to the invoice owner (1) or to the Gateway for bridging (2).
+                TokenUtils.transfer(route.tokenOut, payable(recipient), amountToProcess);
+
+                // Transfer any surplus tokens to the surplus recipient address
+                TokenUtils.transferBalance({token: route.tokenOut, recipient: payable(route.surplusRecipient)});
+            }
+        } else {
+            //------ REUSABLE VAULT PAYMENT ------//
+
+            amountToProcess = balanceAfter;
+
+            if (finalCallData.length > 0) {
+                // Same chain payment, with swap, with final call
+                executeFinalCall(finalCallData, route.tokenOut, amountToProcess, payable(recipient));
+            } else if (recipient == GATEWAY) {
+                // Cross chain payment, with swap: bridge exactly minSwapAmountOut,
+                // send surplus directly to the vault owner (surplusRecipient).
+                amountToProcess = minSwapAmountOut;
+                TokenUtils.transfer(route.tokenOut, payable(GATEWAY), amountToProcess);
+                TokenUtils.transferBalance({token: route.tokenOut, recipient: payable(route.surplusRecipient)});
+            } else {
+                // Same chain payment, with swap, no final call: full balance to vault owner.
+                TokenUtils.transferBalance({token: route.tokenOut, recipient: payable(recipient)});
+            }
+        }
     }
 
     /// @inheritdoc IKiraSwapExecutor
-    function executeFinalCall(
-        address to,
-        bytes calldata extraData,
-        TokenAmount calldata tokenAmount,
-        address payable refundAddr
-    ) external onlyGateway {
+    function executeFinalCall(bytes calldata finalCallData, IERC20 token, uint256 amount, address payable refundAddr)
+        public
+        onlyGateway
+        returns (bool success)
+    {
+        (address to, bytes memory extraData) = abi.decode(finalCallData, (address, bytes));
         require(approvedHandlers[to], HandlerNotApproved());
 
-        bool success;
-        if (address(tokenAmount.token) == address(0)) {
+        if (address(token) == address(0)) {
             // Native ETH: send msg.value
-            (success,) = to.call{value: tokenAmount.amount}(extraData);
+            (success,) = to.call{value: amount}(extraData);
         } else {
             // ERC20: approve handler, call, reset approval
-            TokenUtils.approve(tokenAmount.token, to, tokenAmount.amount);
+            TokenUtils.approve(token, to, amount);
             (success,) = to.call(extraData);
-            TokenUtils.approve(tokenAmount.token, to, 0);
+            TokenUtils.approve(token, to, 0);
         }
-
         // Send any funds left in the executor to the refund address.
-        TokenUtils.transferBalance({token: tokenAmount.token, recipient: refundAddr});
+        TokenUtils.transferBalance({token: token, recipient: refundAddr});
     }
 
     /// @notice Accept native token (ETH) deposits.

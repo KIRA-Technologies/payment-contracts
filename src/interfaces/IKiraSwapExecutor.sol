@@ -3,18 +3,21 @@ pragma solidity ^0.8.28;
 
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 import {SwapRoute} from "../libraries/KiraPayTypes.sol";
-import {TokenAmount} from "../libraries/TokenUtils.sol";
 
 /**
  * @author KIRA Technologies Limited
  * @notice Swap executor for KiraPayGateway.
  *
- * The gateway sends tokens here, calls swap() or executeFinalCall(),
+ * WARNING: Never approve tokens directly to this contract. Never transfer
+ * tokens to this contract as a standalone transaction. Such tokens can be
+ * stolen by anyone. Users should only interact by sending funds to a vault address.
+ *
+ * The gateway sends tokens here, calls swapAndTransfer() or executeFinalCall(),
  * then sweeps the output back. All execution functions are restricted
  * to the gateway. Router management is restricted to the owner
  * (expected to be a multisig or timelock).
  *
- * Only whitelisted routers can be called through swap(), and only whitelisted
+ * Only whitelisted routers can be called through swapAndTransfer(), and only whitelisted
  * payment handlers can be called through executeFinalCall().
  */
 interface IKiraSwapExecutor {
@@ -43,7 +46,7 @@ interface IKiraSwapExecutor {
     /// Gateway address — the only caller allowed to execute swaps and sweeps.
     function GATEWAY() external view returns (address);
 
-    /// Routers that swap() is permitted to call.
+    /// Routers that swapAndTransfer() is permitted to call.
     function approvedRouters(address router) external view returns (bool);
 
     /// Payment handlers that executeFinalCall() is permitted to call.
@@ -80,10 +83,20 @@ interface IKiraSwapExecutor {
     /**
      * @notice Executes a swap through an approved router.
      *         Tokens must be in this contract before calling.
-     * @param route  Swap parameters including router, calldata, and slippage guard.
-     * @return amountOut  Actual output amount received.
+     * @param route             Swap parameters including router, calldata, and `tokenOut`.
+     * @param minSwapAmountOut  Minimum `route.tokenOut` balance increase required after the router call.
+     * @param recipient         The recipient of the swap output.
+     * @param finalCallData     The final call data if any.
+     * @param isInvoice         Whether the transfer is an invoice transfer.
+     * @return amountToProcess  — returns the amount to process.
      */
-    function swap(SwapRoute calldata route) external returns (uint256 amountOut);
+    function swapAndTransfer(
+        SwapRoute calldata route,
+        uint256 minSwapAmountOut,
+        address recipient,
+        bytes calldata finalCallData,
+        bool isInvoice
+    ) external returns (uint256);
 
     /**
      * @notice Calls an approved payment handler with raw calldata (`extraData`).
@@ -93,15 +106,14 @@ interface IKiraSwapExecutor {
      *      The approval is reset to zero immediately after.
      *      For native ETH: `tokenAmount.amount` is forwarded as msg.value.
      *      Any funds remaining after the call are swept to `refundAddr`.
-     * @param to            Approved payment handler contract address.
-     * @param extraData     Full calldata for the handler, encoded at payment creation time.
-     * @param tokenAmount   Token and settled amount to deliver to the handler.
-     * @param refundAddr    Recipient of any funds remaining after the handler call.
+     * @param finalCallData  The final call data.
+     * @param token          Token to deliver to the handler.
+     * @param amount         Amount to deliver to the handler.
+     * @param refundAddr     The invoice recipient or vault owner. Receives any tokens remaining
+     *                       in this contract after the handler call completes, whether or not the handler succeeded.
+     * @return success       Whether the handler call succeeded.
      */
-    function executeFinalCall(
-        address to,
-        bytes calldata extraData,
-        TokenAmount calldata tokenAmount,
-        address payable refundAddr
-    ) external;
+    function executeFinalCall(bytes calldata finalCallData, IERC20 token, uint256 amount, address payable refundAddr)
+        external
+        returns (bool success);
 }

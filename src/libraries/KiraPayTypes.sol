@@ -21,7 +21,8 @@ struct Invoice {
     address refundAddress;
     /// Nonce — makes each invoice address unique even for identical params.
     uint256 nonce;
-    /// Timestamp after which anyone can call refundInvoice.
+    /// Unix timestamp: refundInvoice when block.timestamp >= expiresAt (must be nonzero).
+    /// processInvoice and fastFinishInvoice require block.timestamp < expiresAt.
     uint256 expiresAt;
     /// Optional calldata forwarded to a payment handler on delivery.
     /// If empty, tokens are transferred directly to recipientAddress.
@@ -50,6 +51,7 @@ struct ReusableVaultParams {
 
 /**
  * @notice Describes a single on-chain swap to be executed by KiraSwapExecutor.
+ * @dev amountOut is not included in the struct as it is prepared on-chain before the swap.
  */
 struct SwapRoute {
     /// Router address — must be in KiraSwapExecutor.approvedRouters.
@@ -60,10 +62,10 @@ struct SwapRoute {
     IERC20 tokenIn;
     /// Exact input amount.
     uint256 amountIn;
-    /// Expected output token.
+    /// Output token the router is expected to credit to the executor (must match signed buy price token).
     IERC20 tokenOut;
-    /// Minimum acceptable output amount (slippage guard).
-    uint256 minAmountOut;
+    /// Surplus recipient of any surplus tokens.
+    address surplusRecipient;
 }
 
 /**
