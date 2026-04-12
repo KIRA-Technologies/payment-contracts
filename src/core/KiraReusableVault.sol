@@ -44,9 +44,18 @@ contract KiraReusableVault is IKiraReusableVault {
     /* ================ Gateway — sweep ================ */
 
     /// @inheritdoc IKiraReusableVault
-    function sweep(ReusableVaultParams calldata params, IERC20 token, address payable recipient) external onlyGateway {
+    function sweep(ReusableVaultParams calldata params, IERC20 token, address payable recipient, uint256 amount)
+        external
+        onlyGateway
+        returns (uint256 sentAmount)
+    {
         require(keccak256(abi.encode(params)) == paramHash, ParamHashMismatch());
-        TokenUtils.transferBalance(token, recipient);
+        if (amount == 0) {
+            sentAmount = TokenUtils.transferBalance(token, recipient);
+        } else {
+            TokenUtils.transfer(token, recipient, amount);
+            sentAmount = amount;
+        }
     }
 
     /* ================ Receive ================ */

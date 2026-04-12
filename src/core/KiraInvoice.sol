@@ -44,9 +44,13 @@ contract KiraInvoice is IKiraInvoice {
     /* ================ Gateway — sweep ================ */
 
     /// @inheritdoc IKiraInvoice
-    function sweep(Invoice calldata invoice, IERC20 token, address payable recipient) external onlyGateway {
+    function sweep(Invoice calldata invoice, IERC20 token, address payable recipient)
+        external
+        onlyGateway
+        returns (uint256 sentAmount)
+    {
         require(keccak256(abi.encode(invoice)) == invoiceHash, InvoiceHashMismatch());
-        TokenUtils.transferBalance(token, recipient);
+        sentAmount = TokenUtils.transferBalance(token, recipient);
     }
 
     /* ================ Receive ================ */

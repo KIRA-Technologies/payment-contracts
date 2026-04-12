@@ -2,6 +2,8 @@
 pragma solidity ^0.8.28;
 
 import {Clones} from "openzeppelin-contracts/contracts/proxy/Clones.sol";
+import {IKiraReusableVault} from "../interfaces/IKiraReusableVault.sol";
+import {IKiraReusableVaultFactory} from "../interfaces/IKiraReusableVaultFactory.sol";
 import {ReusableVaultParams} from "../libraries/KiraPayTypes.sol";
 import {KiraReusableVault} from "./KiraReusableVault.sol";
 
@@ -15,7 +17,7 @@ import {KiraReusableVault} from "./KiraReusableVault.sol";
  * Payers and the relayer can compute the deposit address off-chain via
  * getReusableVaultAddress() before any on-chain deployment.
  */
-contract KiraReusableVaultFactory {
+contract KiraReusableVaultFactory is IKiraReusableVaultFactory {
     /* ================ Errors ================ */
 
     error ZeroGateway();
@@ -50,24 +52,19 @@ contract KiraReusableVaultFactory {
 
     /* ================ Factory ================ */
 
-    /**
-     * @notice Deploys a reusable vault for the given params and returns its address.
-     *         Idempotent — if the vault is already deployed, returns the
-     *         existing address without reverting or re-deploying.
-     * @param params    The reusable vault params to deploy a vault for.
-     * @return vaultAddr  Address of the (existing or newly deployed) vault clone.
-     */
-    function createReusableVault(ReusableVaultParams calldata params) external returns (address vaultAddr) {
+    /// @inheritdoc IKiraReusableVaultFactory
+    function createReusableVault(ReusableVaultParams calldata params) external returns (IKiraReusableVault vault) {
         bytes32 hash = keccak256(abi.encode(params));
         address predicted = Clones.predictDeterministicAddress(IMPLEMENTATION, hash);
 
         if (predicted.code.length > 0) {
-            return predicted;
+            vault = IKiraReusableVault(payable(predicted));
+        } else {
+            address cloneAddr = Clones.cloneDeterministic(IMPLEMENTATION, hash);
+            vault = IKiraReusableVault(payable(cloneAddr));
+            KiraReusableVault(payable(cloneAddr)).initialize(hash, GATEWAY);
+            emit ReusableVaultCreated(cloneAddr, hash);
         }
-
-        vaultAddr = Clones.cloneDeterministic(IMPLEMENTATION, hash);
-        KiraReusableVault(payable(vaultAddr)).initialize(hash, GATEWAY);
-        emit ReusableVaultCreated(vaultAddr, hash);
     }
 
     /**

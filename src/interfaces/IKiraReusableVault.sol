@@ -34,12 +34,18 @@ interface IKiraReusableVault {
     /* ================ Gateway — sweep ================ */
 
     /**
-     * @notice Validates the vault params and transfers the token balance to
-     *         the recipient. Called by the gateway on each vault transfer.
+     * @notice Validates the vault params and transfers tokens to the recipient.
+     *         Called by the gateway on each vault transfer.
      * @param params     The vault params this contract was deployed for.
      *                   Must hash to the stored paramHash.
      * @param token      Token to sweep. Pass address(0) for native ETH.
-     * @param recipient  Destination for the swept balance.
+     * @param recipient  Destination for the swept funds.
+     * @param amount     Exact amount to sweep. Pass 0 to sweep the full balance.
+     *                   Keeping amount < balance lets concurrent deposits remain
+     *                   in the vault for the next transfer event.
+     * @return sentAmount  Amount of token transferred to recipient.
      */
-    function sweep(ReusableVaultParams calldata params, IERC20 token, address payable recipient) external;
+    function sweep(ReusableVaultParams calldata params, IERC20 token, address payable recipient, uint256 amount)
+        external
+        returns (uint256 sentAmount);
 }

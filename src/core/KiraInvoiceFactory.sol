@@ -2,6 +2,8 @@
 pragma solidity ^0.8.28;
 
 import {Clones} from "openzeppelin-contracts/contracts/proxy/Clones.sol";
+import {IKiraInvoice} from "../interfaces/IKiraInvoice.sol";
+import {IKiraInvoiceFactory} from "../interfaces/IKiraInvoiceFactory.sol";
 import {Invoice} from "../libraries/KiraPayTypes.sol";
 import {KiraInvoice} from "./KiraInvoice.sol";
 
@@ -15,7 +17,7 @@ import {KiraInvoice} from "./KiraInvoice.sol";
  * Payers and the relayer can compute the deposit address off-chain via
  * getInvoiceAddress() before any on-chain deployment.
  */
-contract KiraInvoiceFactory {
+contract KiraInvoiceFactory is IKiraInvoiceFactory {
     /* ================ Errors ================ */
 
     error ZeroGateway();
@@ -23,13 +25,13 @@ contract KiraInvoiceFactory {
     /* ================ Events ================ */
 
     /**
-     * @notice Emitted when a new vault clone is deployed.
+     * @notice Emitted when a new invoice clone is deployed.
      */
     event InvoiceCreated(address indexed invoiceAddr, bytes32 indexed invoiceHash);
 
     /* ================ State ================ */
 
-    /// KiraPayGateway address forwarded to every vault clone at initialization.
+    /// KiraPayGateway address forwarded to every invoice clone at initialization.
     address public immutable GATEWAY;
 
     /// KiraInvoice logic contract — shared by all clones.
@@ -38,7 +40,7 @@ contract KiraInvoiceFactory {
     /* ================ Constructor ================ */
 
     /**
-     * @param _gateway  KiraPayGateway address injected into each cloned vault.
+     * @param _gateway  KiraPayGateway address injected into each cloned invoice.
      */
     constructor(address _gateway) {
         require(_gateway != address(0), ZeroGateway());
@@ -48,24 +50,19 @@ contract KiraInvoiceFactory {
 
     /* ================ Factory ================ */
 
-    /**
-     * @notice Deploys a vault for the given invoice and returns its address.
-     *         Idempotent — if the invoice vault is already deployed, returns the
-     *         existing address without reverting or re-deploying.
-     * @param invoice  The invoice to deploy a vault for.
-     * @return invoiceAddr   Address of the (existing or newly deployed) vault clone.
-     */
-    function createInvoice(Invoice calldata invoice) external returns (address invoiceAddr) {
+    /// @inheritdoc IKiraInvoiceFactory
+    function createInvoice(Invoice calldata invoice) external returns (IKiraInvoice invoiceVault) {
         bytes32 invoiceHash = keccak256(abi.encode(invoice));
         address predicted = Clones.predictDeterministicAddress(IMPLEMENTATION, invoiceHash);
 
         if (predicted.code.length > 0) {
-            return predicted;
+            invoiceVault = IKiraInvoice(payable(predicted));
+        } else {
+            address cloneAddr = Clones.cloneDeterministic(IMPLEMENTATION, invoiceHash);
+            invoiceVault = IKiraInvoice(payable(cloneAddr));
+            KiraInvoice(payable(cloneAddr)).initialize(invoiceHash, GATEWAY);
+            emit InvoiceCreated(cloneAddr, invoiceHash);
         }
-
-        invoiceAddr = Clones.cloneDeterministic(IMPLEMENTATION, invoiceHash);
-        KiraInvoice(payable(invoiceAddr)).initialize(invoiceHash, GATEWAY);
-        emit InvoiceCreated(invoiceAddr, invoiceHash);
     }
 
     /**

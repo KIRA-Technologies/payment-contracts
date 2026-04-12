@@ -38,6 +38,9 @@ interface IKiraInvoice {
      * @param invoice    The invoice this vault was deployed for. Must hash to the stored invoiceHash.
      * @param token      Token to sweep. Pass address(0) to include native ETH.
      * @param recipient  Destination for all swept balances.
+     * @return sentAmount  Amount of token transferred to recipient.
      */
-    function sweep(Invoice calldata invoice, IERC20 token, address payable recipient) external;
+    function sweep(Invoice calldata invoice, IERC20 token, address payable recipient)
+        external
+        returns (uint256 sentAmount);
 }
