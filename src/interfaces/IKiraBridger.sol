@@ -9,8 +9,9 @@ import {TokenAmount} from "../libraries/TokenUtils.sol";
  *         Gateway calls sendToChain(), KiraBridger looks up the per-chain
  *         adapter and delegates. The gateway never imports adapter-specific types.
  *         Adding a new bridge protocol never requires touching the gateway.
- * @dev This contract only bridges ERC20 tokens. A pre-swap from native token to ERC20
- *      is always required for cross-chain native token transfers.
+ * @dev Supports both ERC20 tokens and native ETH as the bridge input token.
+ *      When the bridge input token is native ETH (address 0), the caller must
+ *      transfer ETH to this contract before calling sendToChain().
  */
 interface IKiraBridger {
     /* ================ Events ================ */
@@ -49,8 +50,10 @@ interface IKiraBridger {
 
     /**
      * @notice Initiates a bridge transfer to the destination chain.
-     *         Approves the adapter for the required input amount, then delegates.
-     *         Tokens must already be held by this contract before calling.
+     *         For ERC20 tokens, approves the adapter for the required input amount,
+     *         then delegates. Tokens must already be held by this contract before calling.
+     *         For native ETH (bridgeTokenIn == address(0)), ETH must already be held by
+     *         this contract and is forwarded to the adapter via msg.value.
      * @param toChainId       Destination chain ID.
      * @param toAddress       Recipient on the destination chain.
      * @param bridgeTokenOut  Token and exact amount to deliver on destination.
@@ -63,5 +66,5 @@ interface IKiraBridger {
         TokenAmount calldata bridgeTokenOut,
         address refundAddress,
         bytes calldata extraData
-    ) external;
+    ) external payable;
 }

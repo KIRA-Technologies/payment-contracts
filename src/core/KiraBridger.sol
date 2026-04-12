@@ -61,15 +61,25 @@ contract KiraBridger is IKiraBridger, Ownable {
         TokenAmount calldata bridgeTokenOut,
         address refundAddress,
         bytes calldata extraData
-    ) external onlyGateway {
+    ) external payable onlyGateway {
         IKiraBridger adapter = chainAdapters[toChainId];
         require(address(adapter) != address(0), AdapterNotSet());
 
         (address bridgeTokenIn, uint256 inAmount) = adapter.getBridgeTokenIn(toChainId, bridgeTokenOut);
-        TokenUtils.approve(IERC20(bridgeTokenIn), address(adapter), inAmount);
-        adapter.sendToChain(toChainId, toAddress, bridgeTokenOut, refundAddress, extraData);
-        TokenUtils.approve(IERC20(bridgeTokenIn), address(adapter), 0);
+
+        if (bridgeTokenIn == address(0)) {
+            // Native ETH: already held by this contract from the gateway's prior transfer.
+            adapter.sendToChain{value: inAmount}(toChainId, toAddress, bridgeTokenOut, refundAddress, extraData);
+        } else {
+            // ERC20: approve adapter, delegate, revoke.
+            TokenUtils.approve(IERC20(bridgeTokenIn), address(adapter), inAmount);
+            adapter.sendToChain(toChainId, toAddress, bridgeTokenOut, refundAddress, extraData);
+            TokenUtils.approve(IERC20(bridgeTokenIn), address(adapter), 0);
+        }
     }
+
+    /// @notice Accept native ETH forwarded by the gateway before sendToChain().
+    receive() external payable {}
 
     /* ================ Admin — adapter registry ================ */
 

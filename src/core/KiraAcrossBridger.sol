@@ -69,6 +69,11 @@ contract KiraAcrossBridger is IKiraBridger {
     /// KiraBridger contract address
     address public immutable KIRA_BRIDGER;
 
+    /// Wrapped native token address for this chain (e.g. WETH).
+    /// Used as inputToken when depositing native ETH — the SpokePool requires
+    /// inputToken == wrappedNativeToken when msg.value > 0, then wraps it internally.
+    address public immutable WRAPPED_NATIVE_TOKEN;
+
     /// Mapping destination chainId to the bridge route for that chain.
     mapping(uint256 toChainId => AcrossBridgeRoute bridgeRoute) public bridgeRouteMapping;
 
@@ -77,11 +82,13 @@ contract KiraAcrossBridger is IKiraBridger {
     constructor(
         IV3SpokePool _spokePool,
         address _kiraBridger,
+        address _wrappedNativeToken,
         uint256[] memory _toChainIds,
         AcrossBridgeRoute[] memory _bridgeRoutes
     ) {
         SPOKE_POOL = _spokePool;
         KIRA_BRIDGER = _kiraBridger;
+        WRAPPED_NATIVE_TOKEN = _wrappedNativeToken;
         uint256 n = _toChainIds.length;
         require(n == _bridgeRoutes.length, WrongBridgeRoutesLength());
         for (uint256 i = 0; i < n; ++i) {
@@ -114,7 +121,7 @@ contract KiraAcrossBridger is IKiraBridger {
         TokenAmount calldata bridgeTokenOut,
         address refundAddress,
         bytes calldata extraData
-    ) public onlyKiraBridger {
+    ) public payable onlyKiraBridger {
         require(toChainId != block.chainid, SameChain());
         require(bridgeTokenOut.amount > 0, ZeroAmount());
 
@@ -122,24 +129,44 @@ contract KiraAcrossBridger is IKiraBridger {
 
         ExtraData memory extra = abi.decode(extraData, (ExtraData));
 
-        IERC20(inToken).safeTransferFrom({from: msg.sender, to: address(this), value: inAmount});
-        IERC20(inToken).forceApprove({spender: address(SPOKE_POOL), value: inAmount});
-
-        SPOKE_POOL.depositV3({
-            depositor: refundAddress,
-            recipient: toAddress,
-            inputToken: inToken,
-            outputToken: address(bridgeTokenOut.token),
-            inputAmount: inAmount,
-            outputAmount: bridgeTokenOut.amount,
-            destinationChainId: toChainId,
-            exclusiveRelayer: extra.exclusiveRelayer,
-            quoteTimestamp: extra.quoteTimestamp,
-            fillDeadline: extra.fillDeadline,
-            exclusivityDeadline: extra.exclusivityDeadline,
-            message: extra.message
-        });
-        IERC20(inToken).forceApprove({spender: address(SPOKE_POOL), value: 0});
+        if (inToken == address(0)) {
+            // Native ETH: received via msg.value from KiraBridger.
+            // The SpokePool requires inputToken == wrappedNativeToken when msg.value > 0;
+            // it wraps the ETH to WETH internally.
+            SPOKE_POOL.depositV3{value: inAmount}({
+                depositor: refundAddress,
+                recipient: toAddress,
+                inputToken: WRAPPED_NATIVE_TOKEN,
+                outputToken: address(bridgeTokenOut.token),
+                inputAmount: inAmount,
+                outputAmount: bridgeTokenOut.amount,
+                destinationChainId: toChainId,
+                exclusiveRelayer: extra.exclusiveRelayer,
+                quoteTimestamp: extra.quoteTimestamp,
+                fillDeadline: extra.fillDeadline,
+                exclusivityDeadline: extra.exclusivityDeadline,
+                message: extra.message
+            });
+        } else {
+            // ERC20: pull from KiraBridger, approve SpokePool, deposit, revoke.
+            IERC20(inToken).safeTransferFrom({from: msg.sender, to: address(this), value: inAmount});
+            IERC20(inToken).forceApprove({spender: address(SPOKE_POOL), value: inAmount});
+            SPOKE_POOL.depositV3({
+                depositor: refundAddress,
+                recipient: toAddress,
+                inputToken: inToken,
+                outputToken: address(bridgeTokenOut.token),
+                inputAmount: inAmount,
+                outputAmount: bridgeTokenOut.amount,
+                destinationChainId: toChainId,
+                exclusiveRelayer: extra.exclusiveRelayer,
+                quoteTimestamp: extra.quoteTimestamp,
+                fillDeadline: extra.fillDeadline,
+                exclusivityDeadline: extra.exclusivityDeadline,
+                message: extra.message
+            });
+            IERC20(inToken).forceApprove({spender: address(SPOKE_POOL), value: 0});
+        }
 
         emit BridgeInitiated({
             fromAddress: msg.sender,
@@ -152,6 +179,9 @@ contract KiraAcrossBridger is IKiraBridger {
             refundAddress: refundAddress
         });
     }
+
+    /// @notice Accept native ETH forwarded by KiraBridger before sendToChain().
+    receive() external payable {}
 
     /* ================ Internal Functions ================ */
 

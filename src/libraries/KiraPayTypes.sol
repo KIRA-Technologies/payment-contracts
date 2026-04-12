@@ -12,12 +12,14 @@ struct Invoice {
     /// Destination chain ID.
     uint256 toChainId;
     /// Recipient's delivery address on the destination chain.
+    /// @notice If it is a contract address, it must be able to receive ETH.
     address recipientAddress;
     /// Token the recipient wants to receive.
     IERC20 toToken;
     /// Amount the recipient expects to receive.
     uint256 toAmount;
     /// Address to refund if the invoice expires unclaimed.
+    /// @notice If it is a contract address, it must be able to receive ETH.
     address refundAddress;
     /// Nonce — makes each invoice address unique even for identical params.
     uint256 nonce;
@@ -40,8 +42,10 @@ struct ReusableVaultParams {
     /// Token the recipient wants to receive.
     IERC20 toToken;
     /// Recipient's delivery address.
+    /// @notice If it is a contract address, it must be able to receive ETH.
     address toAddress;
     /// Address to refund if the vault expires.
+    /// @notice If it is a contract address, it must be able to receive ETH.
     address refundAddress;
     /// Optional calldata forwarded to a payment handler on delivery.
     bytes finalCallData;
