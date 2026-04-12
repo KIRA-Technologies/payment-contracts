@@ -7,7 +7,7 @@ import {ReentrancyGuardTransient} from "openzeppelin-contracts/contracts/utils/R
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 
 import {IKiraBridger} from "../interfaces/IKiraBridger.sol";
-import {IKiraPayGateway, InvoiceState} from "../interfaces/IKiraPayGateway.sol";
+import {IKiraPayGateway, InvoiceState, FeeConfig} from "../interfaces/IKiraPayGateway.sol";
 import {IKiraPayPricer, PriceData} from "../interfaces/IKiraPayPricer.sol";
 import {IKiraSwapExecutor} from "../interfaces/IKiraSwapExecutor.sol";
 import {IKiraBridgeLanding} from "../interfaces/IKiraBridgeLanding.sol";
@@ -84,6 +84,11 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
 
     /// Mapping bridge landing address to a boolean indicating if the funds in the landing contract have been claimed.
     mapping(address => bool) public landingClaimed;
+
+    // --- Fee config ---
+
+    /// @notice Protocol fee configuration. collector == address(0) means fees are disabled.
+    FeeConfig private _feeConfig;
 
     /* ================ Constructor ================ */
 
@@ -177,6 +182,19 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
     function unpause() external onlyOwner {
         paused = false;
         emit GatewayUnpaused(msg.sender);
+    }
+
+    /// @inheritdoc IKiraPayGateway
+    function feeConfig() external view returns (FeeConfig memory) {
+        return _feeConfig;
+    }
+
+    /// @inheritdoc IKiraPayGateway
+    function setFeeConfig(FeeConfig calldata config) external onlyOwner {
+        if (config.baseFeeBps > 1000 || config.routedFeeBps > 1000) revert FeeTooHigh();
+        if (config.collector == address(0)) revert ZeroCollector();
+        _feeConfig = config;
+        emit FeeConfigUpdated(config);
     }
 
     /* ================ Invoice flow ================ */
@@ -284,8 +302,24 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
             );
         }
 
-        // Transfer any surplus payment tokens to the refund address.
+        /// Collect protocol fee
+        /// @dev The entire fee model for invoices rests on one assumption: the protocol fee is computed
+        /// offchain and paid by the payer. This means that the payer deposits more than the net payment amount.
+        /// The fee lives in the surplus.
         uint256 surplus = availableAmount - paymentTokenConsumed;
+        {
+            FeeConfig memory fc = _feeConfig;
+            if (fc.collector != address(0)) {
+                bool isRouted = swapRoute.router != address(0) || invoice.toChainId != block.chainid;
+                uint256 effectiveBps = isRouted ? fc.routedFeeBps : fc.baseFeeBps;
+                uint256 fee = paymentTokenConsumed * effectiveBps / 10_000;
+                uint256 protocolFee = surplus >= fee ? fee : 0;
+                if (protocolFee > 0) {
+                    _collectFee(paymentToken, protocolFee);
+                    surplus -= protocolFee;
+                }
+            }
+        }
         if (surplus > 0) {
             TokenUtils.transfer(paymentToken, payable(invoice.refundAddress), surplus);
         }
@@ -431,6 +465,26 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
         // Sweep the paidAmount from the vault.
         uint256 availableAmount = reusableVault.sweep(params, paymentToken, payable(address(this)), paidAmount);
         require(availableAmount == paidAmount, NotPaidAmount());
+
+        /// Deduct protocol fee from swept amount (fee-inclusive, paid by merchant).
+        /// @dev for swap paths, swapRoute.amountIn must be pre-computed by the relayer as:
+        ///      swapRoute.amountIn = paidAmount - fee
+        ///      fee = paidAmount * effectiveBps / (10_000 + effectiveBps)
+        ///      Call feeConfig() before encoding swap calldata to read the current effectiveBps.
+        {
+            FeeConfig memory fc = _feeConfig;
+            if (fc.collector != address(0)) {
+                bool isRouted = swapRoute.router != address(0) || !sameChain;
+                uint256 effectiveBps = isRouted ? fc.routedFeeBps : fc.baseFeeBps;
+                if (effectiveBps > 0) {
+                    uint256 fee = availableAmount * effectiveBps / (10_000 + effectiveBps);
+                    if (fee > 0) {
+                        _collectFee(paymentToken, fee);
+                        availableAmount -= fee;
+                    }
+                }
+            }
+        }
 
         //------ SAME CHAIN PAYMENT --//
 
@@ -635,6 +689,15 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
     }
 
     /* ================ Internal functions ================ */
+
+    /**
+     * @notice Transfers `amount` of `token` to the fee collector and emits ProtocolFeeCollected.
+     * @dev Caller must ensure _feeConfig.collector != address(0) before calling.
+     */
+    function _collectFee(IERC20 token, uint256 amount) internal {
+        TokenUtils.transfer(token, payable(_feeConfig.collector), amount);
+        emit ProtocolFeeCollected(address(token), amount);
+    }
 
     /**
      * @notice Validates price data, checks the swap route's minimum output against the

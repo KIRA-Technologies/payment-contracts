@@ -19,6 +19,22 @@ enum InvoiceState {
 }
 
 /**
+ * @notice Protocol fee configuration.
+ * @dev Exactly one fee tier applies per payment — tiers are mutually exclusive, not additive.
+ *      baseFeeBps   : same-chain, no swap (direct token delivery).
+ *      routedFeeBps : any payment requiring a swap, a bridge, or both.
+ *      collector    : address that receives all protocol fees.
+ * Fee math:
+ *   Invoice (payer pays)   — fee-exclusive: fee = netAmountIn * bps / 10_000.
+ *   Vault   (merchant pays) — fee-inclusive: fee = gross * bps / (10_000 + bps).
+ */
+struct FeeConfig {
+    uint16 baseFeeBps;
+    uint16 routedFeeBps;
+    address collector;
+}
+
+/**
  * @author KIRA Technologies Limited
  * @notice Central orchestrator for Kira invoice and reusable vault payment flows.
  *
@@ -41,6 +57,8 @@ interface IKiraPayGateway {
     error ZeroAddress();
     error ZeroAmount();
     error NotRelayer();
+    error FeeTooHigh();
+    error ZeroCollector();
     error ContractPaused();
     error InvoiceExpired();
     error InvoiceNotExpired();
@@ -76,6 +94,9 @@ interface IKiraPayGateway {
     event VaultTransferFastFinished(address indexed landingAddr, address indexed relayer);
     event VaultTransferClaimed(address indexed landingAddr, address indexed relayer);
     event VaultRefunded(address indexed vaultAddr, address indexed refundAddress);
+
+    event FeeConfigUpdated(FeeConfig config);
+    event ProtocolFeeCollected(address indexed token, uint256 amount);
 
     event RelayerSet(address indexed relayer, bool allowed);
     event GuardianSet(address indexed oldGuardian, address indexed newGuardian);
@@ -120,6 +141,12 @@ interface IKiraPayGateway {
      * @return The default maximum slippage in basis points.
      */
     function defaultSlippageBps() external view returns (uint256);
+
+    /**
+     * @notice Current protocol fee configuration.
+     * @return The FeeConfig struct with baseFeeBps, routedFeeBps, and collector.
+     */
+    function feeConfig() external view returns (FeeConfig memory);
 
     /**
      * @notice Whether the gateway is paused.
@@ -191,6 +218,13 @@ interface IKiraPayGateway {
     function isVaultExpired(ReusableVaultParams calldata params) external view returns (bool);
 
     /* ================ Admin ================ */
+
+    /**
+     * @notice Sets the protocol fee configuration.
+     * @dev Max 10% (1000 bps) per tier. collector must be non-zero to enable fees.
+     * @param config The new fee configuration.
+     */
+    function setFeeConfig(FeeConfig calldata config) external;
 
     /**
      * @notice Sets the pricer contract.
@@ -311,6 +345,10 @@ interface IKiraPayGateway {
      * @param paymentTokenPrice  Signed price for paymentToken.
      * @param secondTokenPrice   Signed price for swapRoute.tokenOut (must match that token).
      * @param swapRoute          Swap from paymentToken → bridgeTokenIn (or toToken for same-chain); set `tokenOut` accordingly.
+     *                           When fees are active, swapRoute.amountIn must equal paidAmount minus the protocol fee:
+     *                           fee = paidAmount * effectiveBps / (10_000 + effectiveBps), where effectiveBps is
+     *                           routedFeeBps for any path involving a swap or bridge, baseFeeBps otherwise.
+     *                           Call feeConfig() to read the current values before encoding swap calldata.
      * @param bridgeExtraData    Bridge-specific parameters forwarded to KiraBridger.
      */
     function startVaultTransfer(
