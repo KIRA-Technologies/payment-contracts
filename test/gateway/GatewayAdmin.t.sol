@@ -1,0 +1,369 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity ^0.8.28;
+
+import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
+
+import {IKiraPayGateway, FeeConfig} from "../../src/interfaces/IKiraPayGateway.sol";
+import {IKiraPayPricer} from "../../src/interfaces/IKiraPayPricer.sol";
+import {Invoice, ReusableVaultParams} from "../../src/libraries/KiraPayTypes.sol";
+import {TokenAmount} from "../../src/libraries/TokenUtils.sol";
+
+import {BaseTest} from "../base/BaseTest.t.sol";
+import {MockPricer} from "../base/MockContracts.sol";
+
+/// @notice Tests for KiraPayGateway administrative functions.
+contract GatewayAdminTest is BaseTest {
+    /* ================ Relayer management ================ */
+
+    function test_setRelayer_setTrue() public {
+        address newRelayer = makeAddr("newRelayer");
+        assertFalse(gateway.isRelayer(newRelayer));
+
+        vm.prank(OWNER);
+        vm.expectEmit(true, false, false, true);
+        emit IKiraPayGateway.RelayerSet(newRelayer, true);
+        gateway.setRelayer(newRelayer, true);
+
+        assertTrue(gateway.isRelayer(newRelayer));
+    }
+
+    function test_setRelayer_setFalse() public {
+        vm.prank(OWNER);
+        gateway.setRelayer(RELAYER, false);
+        assertFalse(gateway.isRelayer(RELAYER));
+    }
+
+    function test_setRelayer_zeroAddress_reverts() public {
+        vm.prank(OWNER);
+        vm.expectRevert(IKiraPayGateway.ZeroAddress.selector);
+        gateway.setRelayer(address(0), true);
+    }
+
+    function test_setRelayer_onlyOwner_reverts() public {
+        vm.expectRevert();
+        gateway.setRelayer(makeAddr("r"), true);
+    }
+
+    /* ================ Pricer management ================ */
+
+    function test_setPricer_success() public {
+        MockPricer newPricer = new MockPricer();
+        vm.prank(OWNER);
+        gateway.setPricer(IKiraPayPricer(address(newPricer)));
+        assertEq(address(gateway.pricer()), address(newPricer));
+    }
+
+    function test_setPricer_zeroAddress_reverts() public {
+        vm.prank(OWNER);
+        vm.expectRevert(IKiraPayGateway.ZeroAddress.selector);
+        gateway.setPricer(IKiraPayPricer(address(0)));
+    }
+
+    function test_setPricer_onlyOwner_reverts() public {
+        MockPricer newPricer = new MockPricer(); // deploy before expectRevert so create isn't intercepted
+        vm.expectRevert();
+        gateway.setPricer(IKiraPayPricer(address(newPricer)));
+    }
+
+    /* ================ Slippage management ================ */
+
+    function test_setDefaultSlippageBps_success() public {
+        vm.prank(OWNER);
+        gateway.setDefaultSlippageBps(50);
+        assertEq(gateway.defaultSlippageBps(), 50);
+    }
+
+    function test_setDefaultSlippageBps_zero() public {
+        vm.prank(OWNER);
+        gateway.setDefaultSlippageBps(0);
+        assertEq(gateway.defaultSlippageBps(), 0);
+    }
+
+    function test_setDefaultSlippageBps_maxAllowed() public {
+        vm.prank(OWNER);
+        gateway.setDefaultSlippageBps(10_000);
+        assertEq(gateway.defaultSlippageBps(), 10_000);
+    }
+
+    function test_setDefaultSlippageBps_tooHigh_reverts() public {
+        vm.prank(OWNER);
+        vm.expectRevert(IKiraPayGateway.SlippageTooHigh.selector);
+        gateway.setDefaultSlippageBps(10_001);
+    }
+
+    function test_setDefaultSlippageBps_onlyOwner_reverts() public {
+        vm.expectRevert();
+        gateway.setDefaultSlippageBps(50);
+    }
+
+    /* ================ Guardian management ================ */
+
+    function test_setGuardian_success() public {
+        vm.prank(OWNER);
+        vm.expectEmit(true, true, false, false);
+        emit IKiraPayGateway.GuardianSet(address(0), GUARDIAN);
+        gateway.setGuardian(GUARDIAN);
+        assertEq(gateway.guardian(), GUARDIAN);
+    }
+
+    function test_setGuardian_canSetToZero() public {
+        vm.startPrank(OWNER);
+        gateway.setGuardian(GUARDIAN);
+        gateway.setGuardian(address(0));
+        vm.stopPrank();
+        assertEq(gateway.guardian(), address(0));
+    }
+
+    function test_setGuardian_onlyOwner_reverts() public {
+        vm.expectRevert();
+        gateway.setGuardian(GUARDIAN);
+    }
+
+    /* ================ Pause / Unpause ================ */
+
+    function test_pause_byOwner() public {
+        assertFalse(gateway.paused());
+        vm.prank(OWNER);
+        vm.expectEmit(true, false, false, false);
+        emit IKiraPayGateway.GatewayPaused(OWNER);
+        gateway.pause();
+        assertTrue(gateway.paused());
+    }
+
+    function test_pause_byGuardian() public {
+        vm.prank(OWNER);
+        gateway.setGuardian(GUARDIAN);
+
+        vm.prank(GUARDIAN);
+        vm.expectEmit(true, false, false, false);
+        emit IKiraPayGateway.GatewayPaused(GUARDIAN);
+        gateway.pause();
+        assertTrue(gateway.paused());
+    }
+
+    function test_pause_byRelayer_reverts() public {
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.NotOwnerOrGuardian.selector);
+        gateway.pause();
+    }
+
+    function test_pause_byRandom_reverts() public {
+        vm.prank(makeAddr("random"));
+        vm.expectRevert(IKiraPayGateway.NotOwnerOrGuardian.selector);
+        gateway.pause();
+    }
+
+    function test_unpause_byOwner() public {
+        vm.startPrank(OWNER);
+        gateway.pause();
+        assertTrue(gateway.paused());
+
+        vm.expectEmit(true, false, false, false);
+        emit IKiraPayGateway.GatewayUnpaused(OWNER);
+        gateway.unpause();
+        vm.stopPrank();
+
+        assertFalse(gateway.paused());
+    }
+
+    function test_unpause_byGuardian_reverts() public {
+        vm.prank(OWNER);
+        gateway.setGuardian(GUARDIAN);
+
+        vm.prank(GUARDIAN);
+        gateway.pause();
+
+        // Guardian cannot unpause
+        vm.prank(GUARDIAN);
+        vm.expectRevert();
+        gateway.unpause();
+    }
+
+    function test_unpause_whenNotPaused_succeeds() public {
+        // Unpausing when not paused should not revert
+        vm.prank(OWNER);
+        gateway.unpause();
+        assertFalse(gateway.paused());
+    }
+
+    /* ================ whenNotPaused gate ================ */
+
+    function test_paused_processInvoice_reverts() public {
+        vm.prank(OWNER);
+        gateway.pause();
+
+        Invoice memory invoice = _makeInvoice(usdc, 100e6);
+        TokenAmount memory emptyTA = TokenAmount({token: IERC20(address(0)), amount: 0});
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.ContractPaused.selector);
+        gateway.processInvoice(invoice, usdc, emptyTA, _emptyPriceData(), _emptyPriceData(), _noSwapRoute(), "");
+    }
+
+    function test_paused_fastFinishInvoice_reverts() public {
+        vm.prank(OWNER);
+        gateway.pause();
+
+        Invoice memory invoice = _makeInvoice(usdc, 100e6);
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.ContractPaused.selector);
+        gateway.fastFinishInvoice(invoice);
+    }
+
+    function test_paused_claimInvoice_reverts() public {
+        vm.prank(OWNER);
+        gateway.pause();
+
+        Invoice memory invoice = _makeInvoice(usdc, 100e6);
+        TokenAmount memory emptyTA = TokenAmount({token: IERC20(address(0)), amount: 0});
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.ContractPaused.selector);
+        gateway.claimInvoice(invoice, emptyTA, _emptyPriceData(), _emptyPriceData(), _noSwapRoute());
+    }
+
+    function test_paused_refundInvoice_stillWorks() public {
+        // Create an expired invoice with deposit
+        Invoice memory invoice = _makeExpiredInvoice(usdc, 100e6);
+        _depositToInvoice(invoice, usdc, 100e6);
+
+        vm.prank(OWNER);
+        gateway.pause();
+
+        // refundInvoice should work even when paused
+        uint256 refundBefore = usdc.balanceOf(REFUND_ADDR);
+        gateway.refundInvoice(invoice, usdc);
+        assertGt(usdc.balanceOf(REFUND_ADDR), refundBefore);
+    }
+
+    function test_paused_startVaultTransfer_reverts() public {
+        vm.prank(OWNER);
+        gateway.pause();
+
+        ReusableVaultParams memory params = _makeVaultParams(usdc);
+        TokenAmount memory emptyTA = TokenAmount({token: IERC20(address(0)), amount: 0});
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.ContractPaused.selector);
+        gateway.startVaultTransfer(
+            params, usdc, 100e6, emptyTA, bytes32(0), _emptyPriceData(), _emptyPriceData(), _noSwapRoute(), ""
+        );
+    }
+
+    function test_paused_refundVault_stillWorks() public {
+        ReusableVaultParams memory params = _makeExpiredVaultParams(usdc);
+        _depositToVault(params, usdc, 100e6);
+
+        vm.prank(OWNER);
+        gateway.pause();
+
+        IERC20[] memory tokens = new IERC20[](1);
+        tokens[0] = usdc;
+
+        uint256 refundBefore = usdc.balanceOf(REFUND_ADDR);
+        gateway.refundVault(params, tokens);
+        assertGt(usdc.balanceOf(REFUND_ADDR), refundBefore);
+    }
+
+    /* ================ Fee configuration ================ */
+
+    function test_setFeeConfig_success() public {
+        FeeConfig memory config = FeeConfig({baseFeeBps: 30, routedFeeBps: 50, collector: FEE_COLLECTOR});
+
+        vm.prank(OWNER);
+        vm.expectEmit(false, false, false, true);
+        emit IKiraPayGateway.FeeConfigUpdated(config);
+        gateway.setFeeConfig(config);
+
+        FeeConfig memory stored = gateway.feeConfig();
+        assertEq(stored.baseFeeBps, 30);
+        assertEq(stored.routedFeeBps, 50);
+        assertEq(stored.collector, FEE_COLLECTOR);
+    }
+
+    function test_setFeeConfig_maxBps() public {
+        FeeConfig memory config = FeeConfig({baseFeeBps: 1000, routedFeeBps: 1000, collector: FEE_COLLECTOR});
+        vm.prank(OWNER);
+        gateway.setFeeConfig(config);
+        assertEq(gateway.feeConfig().baseFeeBps, 1000);
+    }
+
+    function test_setFeeConfig_baseFeeTooHigh_reverts() public {
+        FeeConfig memory config = FeeConfig({baseFeeBps: 1001, routedFeeBps: 50, collector: FEE_COLLECTOR});
+        vm.prank(OWNER);
+        vm.expectRevert(IKiraPayGateway.FeeTooHigh.selector);
+        gateway.setFeeConfig(config);
+    }
+
+    function test_setFeeConfig_routedFeeTooHigh_reverts() public {
+        FeeConfig memory config = FeeConfig({baseFeeBps: 30, routedFeeBps: 1001, collector: FEE_COLLECTOR});
+        vm.prank(OWNER);
+        vm.expectRevert(IKiraPayGateway.FeeTooHigh.selector);
+        gateway.setFeeConfig(config);
+    }
+
+    function test_setFeeConfig_zeroCollector_reverts() public {
+        FeeConfig memory config = FeeConfig({baseFeeBps: 30, routedFeeBps: 50, collector: address(0)});
+        vm.prank(OWNER);
+        vm.expectRevert(IKiraPayGateway.ZeroCollector.selector);
+        gateway.setFeeConfig(config);
+    }
+
+    function test_setFeeConfig_onlyOwner_reverts() public {
+        FeeConfig memory config = FeeConfig({baseFeeBps: 10, routedFeeBps: 20, collector: FEE_COLLECTOR});
+        vm.expectRevert();
+        gateway.setFeeConfig(config);
+    }
+
+    /* ================ onlyRelayer gate ================ */
+
+    function test_processInvoice_notRelayer_reverts() public {
+        Invoice memory invoice = _makeInvoice(usdc, 100e6);
+        TokenAmount memory emptyTA = TokenAmount({token: IERC20(address(0)), amount: 0});
+        vm.prank(makeAddr("notRelayer"));
+        vm.expectRevert(IKiraPayGateway.NotRelayer.selector);
+        gateway.processInvoice(invoice, usdc, emptyTA, _emptyPriceData(), _emptyPriceData(), _noSwapRoute(), "");
+    }
+
+    function test_fastFinishInvoice_notRelayer_reverts() public {
+        Invoice memory invoice = _makeInvoice(usdc, 100e6);
+        vm.prank(makeAddr("notRelayer"));
+        vm.expectRevert(IKiraPayGateway.NotRelayer.selector);
+        gateway.fastFinishInvoice(invoice);
+    }
+
+    function test_startVaultTransfer_notRelayer_reverts() public {
+        ReusableVaultParams memory params = _makeVaultParams(usdc);
+        TokenAmount memory emptyTA = TokenAmount({token: IERC20(address(0)), amount: 0});
+        vm.prank(makeAddr("notRelayer"));
+        vm.expectRevert(IKiraPayGateway.NotRelayer.selector);
+        gateway.startVaultTransfer(
+            params, usdc, 100e6, emptyTA, bytes32(0), _emptyPriceData(), _emptyPriceData(), _noSwapRoute(), ""
+        );
+    }
+
+    /* ================ isInvoiceExpired / isVaultExpired view ================ */
+
+    function test_isInvoiceExpired_active() public view {
+        Invoice memory invoice = _makeInvoice(usdc, 100e6);
+        assertFalse(gateway.isInvoiceExpired(invoice));
+    }
+
+    function test_isInvoiceExpired_zeroExpiresAt() public view {
+        Invoice memory invoice = _makeExpiredInvoice(usdc, 100e6);
+        assertTrue(gateway.isInvoiceExpired(invoice));
+    }
+
+    function test_isInvoiceExpired_afterTimestamp() public {
+        Invoice memory invoice = _makeInvoice(usdc, 100e6);
+        vm.warp(invoice.expiresAt);
+        assertTrue(gateway.isInvoiceExpired(invoice));
+    }
+
+    function test_isVaultExpired_active() public view {
+        ReusableVaultParams memory params = _makeVaultParams(usdc);
+        assertFalse(gateway.isVaultExpired(params));
+    }
+
+    function test_isVaultExpired_zeroExpiresAt() public view {
+        ReusableVaultParams memory params = _makeExpiredVaultParams(usdc);
+        assertTrue(gateway.isVaultExpired(params));
+    }
+}

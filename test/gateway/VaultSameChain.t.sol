@@ -1,0 +1,497 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity ^0.8.28;
+
+import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
+
+import {IKiraPayGateway, FeeConfig} from "../../src/interfaces/IKiraPayGateway.sol";
+import {ReusableVaultParams, SwapRoute} from "../../src/libraries/KiraPayTypes.sol";
+import {TokenAmount} from "../../src/libraries/TokenUtils.sol";
+import {PriceData} from "../../src/interfaces/IKiraPayPricer.sol";
+
+import {BaseTest} from "../base/BaseTest.t.sol";
+import {MockPaymentHandler, MockSwapRouter} from "../base/MockContracts.sol";
+
+/// @notice Integration tests for same-chain reusable vault payment flows.
+contract VaultSameChainTest is BaseTest {
+    /* ================ startVaultTransfer — same chain, no swap ================ */
+
+    function test_startVaultTransfer_sameChain_noSwap_delivers() public {
+        uint256 paidAmount = 500e6;
+        ReusableVaultParams memory params = _makeVaultParams(usdc);
+
+        _depositToVault(params, usdc, paidAmount);
+
+        uint256 recipientBefore = usdc.balanceOf(RECIPIENT);
+
+        vm.prank(RELAYER);
+        vm.expectEmit(false, false, false, false);
+        emit IKiraPayGateway.VaultTransferStarted(address(0), address(0), bytes32(0));
+        gateway.startVaultTransfer(
+            params,
+            usdc,
+            paidAmount,
+            TokenAmount({token: IERC20(address(0)), amount: 0}),
+            bytes32(0),
+            _emptyPriceData(),
+            _emptyPriceData(),
+            _noSwapRoute(),
+            ""
+        );
+
+        assertEq(usdc.balanceOf(RECIPIENT), recipientBefore + paidAmount);
+    }
+
+    function test_startVaultTransfer_sameChain_noSwap_reusable() public {
+        uint256 paidAmount = 300e6;
+        ReusableVaultParams memory params = _makeVaultParams(usdc);
+        address vaultAddr = vaultFactory.getReusableVaultAddress(params);
+
+        // First transfer
+        usdc.mint(vaultAddr, paidAmount);
+        vm.prank(RELAYER);
+        gateway.startVaultTransfer(
+            params,
+            usdc,
+            paidAmount,
+            TokenAmount({token: IERC20(address(0)), amount: 0}),
+            bytes32(0),
+            _emptyPriceData(),
+            _emptyPriceData(),
+            _noSwapRoute(),
+            ""
+        );
+
+        // Second transfer with a new deposit
+        usdc.mint(vaultAddr, paidAmount);
+        uint256 recipientBefore = usdc.balanceOf(RECIPIENT);
+        vm.prank(RELAYER);
+        gateway.startVaultTransfer(
+            params,
+            usdc,
+            paidAmount,
+            TokenAmount({token: IERC20(address(0)), amount: 0}),
+            bytes32(0),
+            _emptyPriceData(),
+            _emptyPriceData(),
+            _noSwapRoute(),
+            ""
+        );
+
+        assertEq(usdc.balanceOf(RECIPIENT), recipientBefore + paidAmount);
+    }
+
+    function test_startVaultTransfer_sameChain_noSwap_eth() public {
+        uint256 paidAmount = 1 ether;
+        ReusableVaultParams memory params = ReusableVaultParams({
+            toChainId: block.chainid,
+            toToken: IERC20(address(0)),
+            toAddress: RECIPIENT,
+            refundAddress: REFUND_ADDR,
+            finalCallData: "",
+            expiresAt: block.timestamp + 1 hours
+        });
+
+        address vaultAddr = vaultFactory.getReusableVaultAddress(params);
+        vm.deal(vaultAddr, paidAmount);
+
+        uint256 recipientBefore = RECIPIENT.balance;
+
+        vm.prank(RELAYER);
+        gateway.startVaultTransfer(
+            params,
+            IERC20(address(0)),
+            paidAmount,
+            TokenAmount({token: IERC20(address(0)), amount: 0}),
+            bytes32(0),
+            _emptyPriceData(),
+            _emptyPriceData(),
+            _noSwapRoute(),
+            ""
+        );
+
+        assertEq(RECIPIENT.balance, recipientBefore + paidAmount);
+    }
+
+    /* ================ startVaultTransfer — same chain, with swap ================ */
+
+    function test_startVaultTransfer_sameChain_withSwap_delivers() public {
+        uint256 paidAmount = 3000e6; // USDC
+        uint256 wethOut = 1e18; // WETH to deliver
+
+        ReusableVaultParams memory params = _makeVaultParams(weth);
+        _depositToVault(params, usdc, paidAmount);
+
+        // Route: USDC → WETH
+        SwapRoute memory route = SwapRoute({
+            router: address(mockRouter),
+            data: abi.encodeCall(MockSwapRouter.swap, (address(usdc), paidAmount, address(weth), wethOut)),
+            tokenIn: usdc,
+            amountIn: paidAmount,
+            tokenOut: weth,
+            surplusRecipient: REFUND_ADDR
+        });
+
+        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+        PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
+
+        uint256 recipientWethBefore = weth.balanceOf(RECIPIENT);
+
+        vm.prank(RELAYER);
+        gateway.startVaultTransfer(
+            params,
+            usdc,
+            paidAmount,
+            TokenAmount({token: IERC20(address(0)), amount: 0}),
+            bytes32(0),
+            usdcPrice,
+            wethPrice,
+            route,
+            ""
+        );
+
+        assertGe(weth.balanceOf(RECIPIENT), recipientWethBefore + wethOut);
+    }
+
+    function test_startVaultTransfer_sameChain_withSwap_amountInMustEqualAvailable() public {
+        uint256 paidAmount = 3000e6;
+        ReusableVaultParams memory params = _makeVaultParams(weth);
+        _depositToVault(params, usdc, paidAmount);
+
+        // Route has wrong amountIn (less than paidAmount = available after fee)
+        SwapRoute memory route = SwapRoute({
+            router: address(mockRouter),
+            data: abi.encodeCall(MockSwapRouter.swap, (address(usdc), paidAmount - 1, address(weth), 1e18)),
+            tokenIn: usdc,
+            amountIn: paidAmount - 1, // wrong
+            tokenOut: weth,
+            surplusRecipient: REFUND_ADDR
+        });
+
+        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+        PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
+
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.NotPaidAmount.selector);
+        gateway.startVaultTransfer(
+            params,
+            usdc,
+            paidAmount,
+            TokenAmount({token: IERC20(address(0)), amount: 0}),
+            bytes32(0),
+            usdcPrice,
+            wethPrice,
+            route,
+            ""
+        );
+    }
+
+    /* ================ startVaultTransfer — with finalCallData ================ */
+
+    function test_startVaultTransfer_sameChain_noSwap_withFinalCall() public {
+        uint256 paidAmount = 100e6;
+        bytes memory handlerCalldata = abi.encodeCall(MockPaymentHandler.handleERC20, (usdc, paidAmount, ""));
+        bytes memory finalCallData = abi.encode(address(mockHandler), handlerCalldata);
+
+        ReusableVaultParams memory params = ReusableVaultParams({
+            toChainId: block.chainid,
+            toToken: usdc,
+            toAddress: RECIPIENT,
+            refundAddress: REFUND_ADDR,
+            finalCallData: finalCallData,
+            expiresAt: block.timestamp + 1 hours
+        });
+
+        _depositToVault(params, usdc, paidAmount);
+
+        vm.prank(RELAYER);
+        gateway.startVaultTransfer(
+            params,
+            usdc,
+            paidAmount,
+            TokenAmount({token: IERC20(address(0)), amount: 0}),
+            bytes32(0),
+            _emptyPriceData(),
+            _emptyPriceData(),
+            _noSwapRoute(),
+            ""
+        );
+
+        assertEq(usdc.balanceOf(address(mockHandler)), paidAmount);
+    }
+
+    /* ================ startVaultTransfer — error cases ================ */
+
+    function test_startVaultTransfer_expired_reverts() public {
+        ReusableVaultParams memory params = _makeExpiredVaultParams(usdc);
+
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.VaultExpired.selector);
+        gateway.startVaultTransfer(
+            params,
+            usdc,
+            100e6,
+            TokenAmount({token: IERC20(address(0)), amount: 0}),
+            bytes32(0),
+            _emptyPriceData(),
+            _emptyPriceData(),
+            _noSwapRoute(),
+            ""
+        );
+    }
+
+    function test_startVaultTransfer_zeroAmount_reverts() public {
+        ReusableVaultParams memory params = _makeVaultParams(usdc);
+
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.ZeroAmount.selector);
+        gateway.startVaultTransfer(
+            params,
+            usdc,
+            0,
+            TokenAmount({token: IERC20(address(0)), amount: 0}),
+            bytes32(0),
+            _emptyPriceData(),
+            _emptyPriceData(),
+            _noSwapRoute(),
+            ""
+        );
+    }
+
+    function test_startVaultTransfer_notPaidAmount_reverts() public {
+        // Vault has 100e6 but relayer says 200e6
+        ReusableVaultParams memory params = _makeVaultParams(usdc);
+        _depositToVault(params, usdc, 100e6);
+
+        vm.prank(RELAYER);
+        vm.expectRevert(); // Reverts with NotPaidAmount or underflow
+        gateway.startVaultTransfer(
+            params,
+            usdc,
+            200e6, // more than deposited
+            TokenAmount({token: IERC20(address(0)), amount: 0}),
+            bytes32(0),
+            _emptyPriceData(),
+            _emptyPriceData(),
+            _noSwapRoute(),
+            ""
+        );
+    }
+
+    function test_startVaultTransfer_tokenMismatch_noSwapNoSameToken_reverts() public {
+        ReusableVaultParams memory params = _makeVaultParams(usdc); // wants USDC
+        _depositToVault(params, weth, 1e18);
+
+        // No swap, paying with WETH but vault wants USDC
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.TokenMismatch.selector);
+        gateway.startVaultTransfer(
+            params,
+            weth,
+            1e18,
+            TokenAmount({token: IERC20(address(0)), amount: 0}),
+            bytes32(0),
+            _emptyPriceData(),
+            _emptyPriceData(),
+            _noSwapRoute(),
+            ""
+        );
+    }
+
+    /* ================ refundVault ================ */
+
+    function test_refundVault_success_singleToken() public {
+        ReusableVaultParams memory params = _makeExpiredVaultParams(usdc);
+        _depositToVault(params, usdc, 500e6);
+
+        IERC20[] memory tokens = new IERC20[](1);
+        tokens[0] = usdc;
+
+        uint256 refundBefore = usdc.balanceOf(REFUND_ADDR);
+        gateway.refundVault(params, tokens);
+
+        assertEq(usdc.balanceOf(REFUND_ADDR), refundBefore + 500e6);
+    }
+
+    function test_refundVault_success_multipleTokens() public {
+        ReusableVaultParams memory params = _makeExpiredVaultParams(usdc);
+        address vaultAddr = vaultFactory.getReusableVaultAddress(params);
+
+        usdc.mint(vaultAddr, 100e6);
+        weth.mint(vaultAddr, 1e18);
+
+        IERC20[] memory tokens = new IERC20[](2);
+        tokens[0] = usdc;
+        tokens[1] = weth;
+
+        gateway.refundVault(params, tokens);
+
+        assertEq(usdc.balanceOf(REFUND_ADDR), 100e6);
+        assertEq(weth.balanceOf(REFUND_ADDR), 1e18);
+    }
+
+    function test_refundVault_success_eth() public {
+        ReusableVaultParams memory params = _makeExpiredVaultParams(IERC20(address(0)));
+        address vaultAddr = vaultFactory.getReusableVaultAddress(params);
+        vm.deal(vaultAddr, 1 ether);
+
+        IERC20[] memory tokens = new IERC20[](1);
+        tokens[0] = IERC20(address(0));
+
+        uint256 refundBefore = REFUND_ADDR.balance;
+        gateway.refundVault(params, tokens);
+
+        assertEq(REFUND_ADDR.balance, refundBefore + 1 ether);
+    }
+
+    function test_refundVault_notExpired_reverts() public {
+        ReusableVaultParams memory params = _makeVaultParams(usdc);
+
+        IERC20[] memory tokens = new IERC20[](1);
+        tokens[0] = usdc;
+
+        vm.expectRevert(IKiraPayGateway.VaultNotExpired.selector);
+        gateway.refundVault(params, tokens);
+    }
+
+    function test_refundVault_emitsEvent() public {
+        ReusableVaultParams memory params = _makeExpiredVaultParams(usdc);
+        address vaultAddr = vaultFactory.getReusableVaultAddress(params);
+        _depositToVault(params, usdc, 100e6);
+
+        IERC20[] memory tokens = new IERC20[](1);
+        tokens[0] = usdc;
+
+        vm.expectEmit(true, true, false, false);
+        emit IKiraPayGateway.VaultRefunded(vaultAddr, REFUND_ADDR);
+        gateway.refundVault(params, tokens);
+    }
+
+    function test_refundVault_calledByAnyone() public {
+        ReusableVaultParams memory params = _makeExpiredVaultParams(usdc);
+        _depositToVault(params, usdc, 100e6);
+
+        IERC20[] memory tokens = new IERC20[](1);
+        tokens[0] = usdc;
+
+        // No access control on refundVault
+        vm.prank(makeAddr("anyone"));
+        gateway.refundVault(params, tokens);
+
+        assertEq(usdc.balanceOf(REFUND_ADDR), 100e6);
+    }
+
+    function test_refundVault_emptyVault_noRevert() public {
+        ReusableVaultParams memory params = _makeExpiredVaultParams(usdc);
+
+        IERC20[] memory tokens = new IERC20[](1);
+        tokens[0] = usdc;
+
+        // Empty vault: no tokens to sweep, should not revert
+        gateway.refundVault(params, tokens);
+    }
+
+    /* ================ Fee tests ================ */
+
+    function test_startVaultTransfer_sameChain_noSwap_baseFee() public {
+        uint16 baseFeeBps = 50; // 0.5%
+        vm.prank(OWNER);
+        gateway.setFeeConfig(FeeConfig({baseFeeBps: baseFeeBps, routedFeeBps: 100, collector: FEE_COLLECTOR}));
+
+        uint256 paidAmount = 1000e6;
+        // fee = paidAmount * 50 / (10_000 + 50) = 1000e6 * 50 / 10050 ≈ 4.975e6
+        uint256 expectedFee = paidAmount * baseFeeBps / (10_000 + baseFeeBps);
+        uint256 expectedNet = paidAmount - expectedFee;
+
+        ReusableVaultParams memory params = _makeVaultParams(usdc);
+        _depositToVault(params, usdc, paidAmount);
+
+        uint256 recipientBefore = usdc.balanceOf(RECIPIENT);
+        uint256 collectorBefore = usdc.balanceOf(FEE_COLLECTOR);
+
+        vm.prank(RELAYER);
+        gateway.startVaultTransfer(
+            params,
+            usdc,
+            paidAmount,
+            TokenAmount({token: IERC20(address(0)), amount: 0}),
+            bytes32(0),
+            _emptyPriceData(),
+            _emptyPriceData(),
+            _noSwapRoute(),
+            ""
+        );
+
+        assertEq(usdc.balanceOf(RECIPIENT), recipientBefore + expectedNet);
+        assertEq(usdc.balanceOf(FEE_COLLECTOR), collectorBefore + expectedFee);
+    }
+
+    function test_startVaultTransfer_sameChain_withSwap_routedFee() public {
+        uint16 routedFeeBps = 100; // 1%
+        vm.prank(OWNER);
+        gateway.setFeeConfig(FeeConfig({baseFeeBps: 20, routedFeeBps: routedFeeBps, collector: FEE_COLLECTOR}));
+
+        uint256 paidAmount = 3000e6;
+        uint256 expectedFee = paidAmount * routedFeeBps / (10_000 + routedFeeBps);
+        uint256 availableAfterFee = paidAmount - expectedFee;
+
+        ReusableVaultParams memory params = _makeVaultParams(weth);
+        _depositToVault(params, usdc, paidAmount);
+
+        // amountIn for swap must equal availableAfterFee
+        SwapRoute memory route = SwapRoute({
+            router: address(mockRouter),
+            data: abi.encodeCall(MockSwapRouter.swap, (address(usdc), availableAfterFee, address(weth), 1e18)),
+            tokenIn: usdc,
+            amountIn: availableAfterFee,
+            tokenOut: weth,
+            surplusRecipient: REFUND_ADDR
+        });
+
+        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+        PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
+
+        uint256 collectorBefore = usdc.balanceOf(FEE_COLLECTOR);
+
+        vm.prank(RELAYER);
+        gateway.startVaultTransfer(
+            params,
+            usdc,
+            paidAmount,
+            TokenAmount({token: IERC20(address(0)), amount: 0}),
+            bytes32(0),
+            usdcPrice,
+            wethPrice,
+            route,
+            ""
+        );
+
+        assertEq(usdc.balanceOf(FEE_COLLECTOR), collectorBefore + expectedFee);
+    }
+
+    /* ================ Fuzz ================ */
+
+    function testFuzz_startVaultTransfer_sameChain_exactSweep(uint96 amount) public {
+        vm.assume(amount > 0 && amount <= 100_000e6); // PAYER's funded USDC balance
+
+        ReusableVaultParams memory params = _makeVaultParams(usdc);
+        _depositToVault(params, usdc, amount);
+
+        uint256 recipientBefore = usdc.balanceOf(RECIPIENT);
+
+        vm.prank(RELAYER);
+        gateway.startVaultTransfer(
+            params,
+            usdc,
+            amount,
+            TokenAmount({token: IERC20(address(0)), amount: 0}),
+            bytes32(0),
+            _emptyPriceData(),
+            _emptyPriceData(),
+            _noSwapRoute(),
+            ""
+        );
+
+        assertEq(usdc.balanceOf(RECIPIENT), recipientBefore + amount);
+    }
+}
+
