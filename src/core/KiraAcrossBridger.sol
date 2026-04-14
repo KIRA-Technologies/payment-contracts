@@ -61,7 +61,7 @@ contract KiraAcrossBridger is IKiraBridger {
 
     /* ================ State ================ */
 
-    uint256 public constant ONE_HUNDRED_PERCENT = 1e18;
+    uint256 private constant ONE_HUNDRED_PERCENT = 1e18;
 
     /// Across SpokePool contract address for this chain.
     IV3SpokePool public immutable SPOKE_POOL;

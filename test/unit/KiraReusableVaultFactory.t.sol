@@ -7,6 +7,7 @@ import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 import {KiraReusableVaultFactory} from "../../src/core/KiraReusableVaultFactory.sol";
 import {KiraReusableVault} from "../../src/core/KiraReusableVault.sol";
 import {IKiraReusableVault} from "../../src/interfaces/IKiraReusableVault.sol";
+import {IKiraReusableVaultFactory} from "../../src/interfaces/IKiraReusableVaultFactory.sol";
 import {ReusableVaultParams} from "../../src/libraries/KiraPayTypes.sol";
 
 /// @notice Unit tests for KiraReusableVaultFactory (isolated).
@@ -35,7 +36,7 @@ contract KiraReusableVaultFactoryTest is Test {
     }
 
     function test_constructor_zeroGateway_reverts() public {
-        vm.expectRevert(KiraReusableVaultFactory.ZeroGateway.selector);
+        vm.expectRevert(IKiraReusableVaultFactory.ZeroGateway.selector);
         new KiraReusableVaultFactory(address(0));
     }
 
@@ -46,7 +47,7 @@ contract KiraReusableVaultFactoryTest is Test {
         address predicted = factory.getReusableVaultAddress(params);
 
         vm.expectEmit(true, true, false, false);
-        emit KiraReusableVaultFactory.ReusableVaultCreated(predicted, keccak256(abi.encode(params)));
+        emit IKiraReusableVaultFactory.ReusableVaultCreated(predicted, keccak256(abi.encode(params)));
 
         IKiraReusableVault vault = factory.createReusableVault(params);
 

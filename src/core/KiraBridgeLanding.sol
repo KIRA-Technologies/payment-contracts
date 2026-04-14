@@ -8,18 +8,24 @@ import {TokenUtils, NativeTransfer} from "../libraries/TokenUtils.sol";
 /**
  * @author KIRA Technologies Limited
  * @notice Ephemeral landing contract for a single cross-chain transfer within a reusable vault.
+ *
+ * @dev Gateway binding: `GATEWAY` is set once in the constructor to `msg.sender` (the `KiraPayGateway`
+ *      that deploys this implementation). It is immutable. All EIP-1167 clones of this implementation
+ *      delegate to the same bytecode, so `pull` remains authorized only for that gateway address.
+ *      Redeploying `KiraPayGateway` elsewhere does not update existing landings.
  */
 contract KiraBridgeLanding is IKiraBridgeLanding {
     /* ================ State ================ */
 
-    /// KiraPayGateway address — baked into implementation bytecode at deploy time.
-    /// All clones read this value via delegatecall. Never changes.
+    /// @notice KiraPayGateway allowed to call `pull` — set at implementation deploy time (`msg.sender`).
+    /// @dev Immutable. Not updatable if the team later deploys a new gateway; landings are bound to this deployment.
     address public immutable GATEWAY;
 
     /* ================ Constructor ================ */
 
     /**
-     * @notice Sets GATEWAY to msg.sender (the deploying KiraPayGateway).
+     * @notice Records the deploying gateway as the sole caller of `pull`.
+     * @dev Called when `KiraPayGateway` does `new KiraBridgeLanding()` (implementation), not per clone.
      */
     constructor() {
         GATEWAY = msg.sender;

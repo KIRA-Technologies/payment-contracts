@@ -34,21 +34,23 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
     // --- Immutables ---
 
     /// @notice KiraBridgeLanding implementation deployed at construction.
-    ///         All landing clones share this bytecode.
+    ///         All landing clones share this bytecode; each clone is bound to this gateway via
+    ///         `KiraBridgeLanding.GATEWAY` set in that implementation’s constructor (see
+    ///         `docs/bridge-landing-gateway-binding.md`).
     address public immutable BRIDGE_LANDING_IMPL;
 
     // --- Contracts ---
 
     /// @notice KiraSwapExecutor — handles swaps and final-call delivery.
-    IKiraSwapExecutor public executor;
+    IKiraSwapExecutor public immutable executor;
     /// @notice IKiraPayPricer — validates signed price data.
     IKiraPayPricer public pricer;
     /// @notice IKiraInvoiceFactory — deploys invoice vault clones.
-    IKiraInvoiceFactory public invoiceFactory;
+    IKiraInvoiceFactory public immutable invoiceFactory;
     /// @notice IKiraReusableVaultFactory — deploys reusable vault clones.
-    IKiraReusableVaultFactory public vaultFactory;
+    IKiraReusableVaultFactory public immutable vaultFactory;
     /// @notice IKiraBridger — routes outbound bridge transfers.
-    IKiraBridger public kiraBridger;
+    IKiraBridger public immutable kiraBridger;
 
     /// @notice Default maximum slippage in basis points applied to all swap validations.
     uint256 public defaultSlippageBps;
@@ -212,7 +214,8 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
     ) external onlyRelayer whenNotPaused nonReentrant {
         _validateInvoice(invoice);
         bytes32 invoiceHash = keccak256(abi.encode(invoice));
-        require(invoiceStates[invoiceHash] == InvoiceState.UNSEEN, InvoiceAlreadyProcessed());
+        InvoiceState invoiceState = invoiceStates[invoiceHash];
+        require(invoiceState == InvoiceState.UNSEEN, InvoiceAlreadyProcessed());
         require(!isInvoiceExpired(invoice), InvoiceExpired());
 
         // Deploy vault if not yet deployed; sweep payment token to gateway.
@@ -230,7 +233,8 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
                 address(paymentToken) == address(invoice.toToken) || swapRoute.router != address(0), TokenMismatch()
             );
             // Set the invoice as complete.
-            invoiceStates[invoiceHash] = InvoiceState.COMPLETE;
+            invoiceState = InvoiceState.COMPLETE;
+            invoiceStates[invoiceHash] = invoiceState;
 
             // Pay back the fast-finisher if applicable.
             address fastFinisher = invoiceFastFinisher[invoiceHash];
@@ -271,7 +275,8 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
             uint256 amountProcessed = inAmount;
 
             // Set the invoice as processing.
-            invoiceStates[invoiceHash] = InvoiceState.PROCESSING;
+            invoiceState = InvoiceState.PROCESSING;
+            invoiceStates[invoiceHash] = invoiceState;
 
             //------ WITH SWAP ------//
 
@@ -322,11 +327,13 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
             if (fc.collector != address(0)) {
                 bool isRouted = swapRoute.router != address(0) || invoice.toChainId != block.chainid;
                 uint256 effectiveBps = isRouted ? fc.routedFeeBps : fc.baseFeeBps;
-                uint256 fee = (paymentTokenConsumed * effectiveBps) / 10_000;
-                uint256 protocolFee = surplus >= fee ? fee : 0;
-                if (protocolFee > 0) {
-                    _collectFee(paymentToken, protocolFee);
-                    surplus -= protocolFee;
+                if (effectiveBps > 0) {
+                    uint256 fee = (paymentTokenConsumed * effectiveBps) / 10_000;
+                    uint256 protocolFee = surplus >= fee ? fee : 0;
+                    if (protocolFee > 0) {
+                        _collectFee(fc, paymentToken, protocolFee);
+                        surplus -= protocolFee;
+                    }
                 }
             }
         }
@@ -334,7 +341,7 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
             TokenUtils.transfer(paymentToken, payable(invoice.refundAddress), surplus);
         }
 
-        emit InvoiceProcessed(invoiceHash, address(invoiceVault), invoiceStates[invoiceHash], finalCallSuccess);
+        emit InvoiceProcessed(invoiceHash, address(invoiceVault), invoiceState, finalCallSuccess);
     }
 
     /// @inheritdoc IKiraPayGateway
@@ -470,10 +477,9 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
         address landingAddr;
 
         // Compute landing address and guard against landing replay.
-        BridgeLandingParams memory landing = BridgeLandingParams({
-            vaultAddr: vaultAddr, relaySalt: relaySalt, bridgeTokenOut: bridgeTokenOut, sourceChainId: block.chainid
-        });
-        (landingAddr,) = _landingAddress(landing);
+        bytes32 landingSalt =
+            _landingSalt(vaultAddr, relaySalt, bridgeTokenOut.token, bridgeTokenOut.amount, block.chainid);
+        landingAddr = _landingAddressFromSalt(landingSalt);
 
         // Sweep the paidAmount from the vault.
         uint256 availableAmount = reusableVault.sweep(params, paymentToken, payable(address(this)), paidAmount);
@@ -492,7 +498,7 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
                 if (effectiveBps > 0) {
                     uint256 fee = (availableAmount * effectiveBps) / (10_000 + effectiveBps);
                     if (fee > 0) {
-                        _collectFee(paymentToken, fee);
+                        _collectFee(fc, paymentToken, fee);
                         availableAmount -= fee;
                     }
                 }
@@ -721,8 +727,8 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
      * @notice Transfers `amount` of `token` to the fee collector and emits ProtocolFeeCollected.
      * @dev Caller must ensure _feeConfig.collector != address(0) before calling.
      */
-    function _collectFee(IERC20 token, uint256 amount) internal {
-        TokenUtils.transfer(token, payable(_feeConfig.collector), amount);
+    function _collectFee(FeeConfig memory fc, IERC20 token, uint256 amount) internal {
+        TokenUtils.transfer(token, payable(fc.collector), amount);
         emit ProtocolFeeCollected(address(token), amount);
     }
 
@@ -838,8 +844,33 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
      *         Uses keccak256(abi.encode(landing)) as the CREATE2 salt.
      */
     function _landingAddress(BridgeLandingParams memory landing) internal view returns (address, bytes32) {
-        bytes32 salt = keccak256(abi.encode(landing));
-        return (Clones.predictDeterministicAddress(BRIDGE_LANDING_IMPL, salt), salt);
+        bytes32 salt = _landingSalt(
+            landing.vaultAddr,
+            landing.relaySalt,
+            landing.bridgeTokenOut.token,
+            landing.bridgeTokenOut.amount,
+            landing.sourceChainId
+        );
+        return (_landingAddressFromSalt(salt), salt);
+    }
+
+    /**
+     * @notice Computes the deterministic CREATE2 salt for a bridge landing.
+     * @dev Keep field order in sync with BridgeLandingParams encoding semantics.
+     */
+    function _landingSalt(
+        address vaultAddr,
+        bytes32 relaySalt,
+        IERC20 bridgeToken,
+        uint256 bridgeAmount,
+        uint256 sourceChainId
+    ) internal pure returns (bytes32) {
+        return keccak256(abi.encode(vaultAddr, relaySalt, bridgeToken, bridgeAmount, sourceChainId));
+    }
+
+    /// @notice Predicts landing clone address from precomputed salt.
+    function _landingAddressFromSalt(bytes32 salt) internal view returns (address) {
+        return Clones.predictDeterministicAddress(BRIDGE_LANDING_IMPL, salt);
     }
 
     /* ================ Receive ================ */

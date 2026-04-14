@@ -8,6 +8,13 @@ import {IKiraInvoice} from "./IKiraInvoice.sol";
  * @notice Deploys EIP-1167 minimal clones of the invoice vault implementation.
  */
 interface IKiraInvoiceFactory {
+    error ZeroGateway();
+
+    /**
+     * @notice Emitted when a new invoice clone is deployed.
+     */
+    event InvoiceCreated(address indexed invoiceAddr, bytes32 indexed invoiceHash);
+
     function GATEWAY() external view returns (address);
 
     function IMPLEMENTATION() external view returns (address);

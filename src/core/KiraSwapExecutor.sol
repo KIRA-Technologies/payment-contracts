@@ -115,7 +115,7 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
                 if (surplus > 0) {
                     TokenUtils.transfer(route.tokenOut, payable(route.surplusRecipient), surplus);
                 }
-                finalCallSuccess = executeFinalCall(finalCallData, route.tokenOut, amountToProcess, payable(recipient));
+                finalCallSuccess = _executeFinalCall(finalCallData, route.tokenOut, amountToProcess, payable(recipient));
             } else {
                 // Two scenarios fall under this:
                 // 1. Same chain payment, with swap, no final call (recipient is the invoice owner)
@@ -137,7 +137,7 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
             /// @dev Validation of route.surplusRecipient == params.toAddress is done by the Gateway.
             if (finalCallData.length > 0) {
                 // Same chain payment, with swap, with final call
-                finalCallSuccess = executeFinalCall(finalCallData, route.tokenOut, amountToProcess, payable(recipient));
+                finalCallSuccess = _executeFinalCall(finalCallData, route.tokenOut, amountToProcess, payable(recipient));
             } else if (recipient == GATEWAY) {
                 // Cross chain payment, with swap: bridge exactly minSwapAmountOut,
                 // send surplus directly to the surplus recipient.
@@ -159,8 +159,15 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
 
     /// @inheritdoc IKiraSwapExecutor
     function executeFinalCall(bytes calldata finalCallData, IERC20 token, uint256 amount, address payable refundAddr)
-        public
+        external
         onlyGateway
+        returns (bool success)
+    {
+        success = _executeFinalCall(finalCallData, token, amount, refundAddr);
+    }
+
+    function _executeFinalCall(bytes calldata finalCallData, IERC20 token, uint256 amount, address payable refundAddr)
+        internal
         returns (bool success)
     {
         (address to, bytes memory extraData) = abi.decode(finalCallData, (address, bytes));

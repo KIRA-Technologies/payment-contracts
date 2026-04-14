@@ -13,6 +13,9 @@ import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
  * @dev Cloned with salt = keccak256(abi.encode(BridgeLandingParams)), making the address
  *      deterministic from (vaultAddr, relaySalt, bridgeTokenOut, sourceChainId).
  *      The relayer computes the address off-chain and passes it as the bridge recipient.
+ *
+ *      Gateway upgrades: `GATEWAY` is fixed when the landing *implementation* is deployed by
+ *      `KiraPayGateway`. Existing clones stay tied to that gateway.
  */
 interface IKiraBridgeLanding {
     /* ================ Errors ================ */

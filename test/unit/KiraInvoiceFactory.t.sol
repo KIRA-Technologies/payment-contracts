@@ -7,6 +7,7 @@ import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 import {KiraInvoiceFactory} from "../../src/core/KiraInvoiceFactory.sol";
 import {KiraInvoice} from "../../src/core/KiraInvoice.sol";
 import {IKiraInvoice} from "../../src/interfaces/IKiraInvoice.sol";
+import {IKiraInvoiceFactory} from "../../src/interfaces/IKiraInvoiceFactory.sol";
 import {Invoice} from "../../src/libraries/KiraPayTypes.sol";
 
 /// @notice Unit tests for KiraInvoiceFactory (isolated).
@@ -35,7 +36,7 @@ contract KiraInvoiceFactoryTest is Test {
     }
 
     function test_constructor_zeroGateway_reverts() public {
-        vm.expectRevert(KiraInvoiceFactory.ZeroGateway.selector);
+        vm.expectRevert(IKiraInvoiceFactory.ZeroGateway.selector);
         new KiraInvoiceFactory(address(0));
     }
 
@@ -46,7 +47,7 @@ contract KiraInvoiceFactoryTest is Test {
         address predicted = factory.getInvoiceAddress(invoice);
 
         vm.expectEmit(true, true, false, false);
-        emit KiraInvoiceFactory.InvoiceCreated(predicted, keccak256(abi.encode(invoice)));
+        emit IKiraInvoiceFactory.InvoiceCreated(predicted, keccak256(abi.encode(invoice)));
 
         IKiraInvoice vault = factory.createInvoice(invoice);
 

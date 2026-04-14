@@ -18,17 +18,6 @@ import {KiraInvoice} from "./KiraInvoice.sol";
  * getInvoiceAddress() before any on-chain deployment.
  */
 contract KiraInvoiceFactory is IKiraInvoiceFactory {
-    /* ================ Errors ================ */
-
-    error ZeroGateway();
-
-    /* ================ Events ================ */
-
-    /**
-     * @notice Emitted when a new invoice clone is deployed.
-     */
-    event InvoiceCreated(address indexed invoiceAddr, bytes32 indexed invoiceHash);
-
     /* ================ State ================ */
 
     /// KiraPayGateway address forwarded to every invoice clone at initialization.

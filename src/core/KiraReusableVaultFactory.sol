@@ -18,19 +18,6 @@ import {KiraReusableVault} from "./KiraReusableVault.sol";
  * getReusableVaultAddress() before any on-chain deployment.
  */
 contract KiraReusableVaultFactory is IKiraReusableVaultFactory {
-    /* ================ Errors ================ */
-
-    error ZeroGateway();
-
-    /* ================ Events ================ */
-
-    /**
-     * @notice Emitted when a new vault clone is deployed.
-     * @param vaultAddr  Deployed clone address.
-     * @param paramHash  keccak256(abi.encode(params)) — the vault's unique key.
-     */
-    event ReusableVaultCreated(address indexed vaultAddr, bytes32 indexed paramHash);
-
     /* ================ State ================ */
 
     /// KiraPayGateway address forwarded to every vault clone at initialization.
