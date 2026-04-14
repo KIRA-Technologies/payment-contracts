@@ -83,6 +83,20 @@ interface IKiraSwapExecutor {
     /**
      * @notice Executes a swap through an approved router.
      *         Tokens must be in this contract before calling.
+     * @dev Reusable vault settlement uses a full-balance transfer policy on `route.tokenOut`.
+     * After the swap, the executor treats its entire `tokenOut` balance as the
+     * amount to settle for this transfer, so no intentional residual balance remains.
+     * Distribution rules:
+     * 1) finalCallData != empty:
+     *    - full `tokenOut` balance is processed through `executeFinalCall`.
+     * 2) finalCallData == empty && recipient != GATEWAY (same-chain):
+     *    - full `tokenOut` balance is transferred to `recipient`.
+     * 3) finalCallData == empty && recipient == GATEWAY (cross-chain):
+     *    - exactly `minSwapAmountOut` is transferred to `GATEWAY` for bridging;
+     *      `minSwapAmountOut` is not arbitrary: the Gateway sets it to the adapter-quoted
+     *      required bridge input (`inAmount = kiraBridger.getBridgeTokenIn(...)`), so the
+     *      bridged amount must match the adapter quote exactly.
+     *    - any remaining `tokenOut` balance is transferred to `recipient`.
      * @param route             Swap parameters including router, calldata, and `tokenOut`.
      * @param minSwapAmountOut  Minimum `route.tokenOut` balance increase required after the router call.
      * @param recipient         The recipient of the swap output.
@@ -96,7 +110,7 @@ interface IKiraSwapExecutor {
         address recipient,
         bytes calldata finalCallData,
         bool isInvoice
-    ) external returns (uint256);
+    ) external returns (uint256 amountToProcess, bool finalCallSuccess);
 
     /**
      * @notice Calls an approved payment handler with raw calldata (`extraData`).

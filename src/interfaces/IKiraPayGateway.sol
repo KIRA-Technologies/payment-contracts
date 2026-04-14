@@ -54,11 +54,11 @@ struct FeeConfig {
 interface IKiraPayGateway {
     /* ================ Errors ================ */
 
-    error ZeroAddress();
+    error InvalidRecipient();
     error ZeroAmount();
+    error InvalidExpiry();
     error NotRelayer();
     error FeeTooHigh();
-    error ZeroCollector();
     error ContractPaused();
     error InvoiceExpired();
     error InvoiceNotExpired();
@@ -67,32 +67,38 @@ interface IKiraPayGateway {
     error InvoiceAlreadyFastFinished();
     error VaultNotExpired();
     error VaultExpired();
-    error landingAlreadyUsed();
-    error landingAlreadyClaimed();
-    error landingAlreadyFastFinished();
+    error LandingAlreadyUsed();
+    error LandingAlreadyClaimed();
+    error LandingAlreadyFastFinished();
     error NothingToClaim();
     error InvalidPrice();
     error SlippageTooHigh();
-    error SelfCallForbidden();
     error WrongChain();
     error TokenMismatch();
-    error AmountsMismatch();
     error NotOwnerOrGuardian();
-    error SwapOutputTooLow();
     error InsufficientAmount();
     error NotPaidAmount();
     error SurplusRecipientMismatch();
 
     /* ================ Events ================ */
 
-    event InvoiceProcessed(bytes32 indexed invoiceHash, address indexed invoiceVault, InvoiceState newState);
-    event InvoiceFastFinished(bytes32 indexed invoiceHash, address indexed relayer);
-    event InvoiceClaimed(bytes32 indexed invoiceHash, address indexed relayer);
+    /// @dev Event flag semantics:
+    ///      - `finalCallSuccess = false`: a final call was attempted and failed, so funds were refunded to `recipientAddress`.
+    ///      - `finalCallSuccess = true`: settlement completed without a revert. This can mean either:
+    ///          (a) no final call was requested (`finalCallData` was empty), or
+    ///          (b) a final call was executed successfully.
+    ///      So `true` does not, by itself, prove that a final call occurred.
+
+    event InvoiceProcessed(
+        bytes32 indexed invoiceHash, address indexed invoiceVault, InvoiceState newState, bool finalCallSuccess
+    );
+    event InvoiceFastFinished(bytes32 indexed invoiceHash, address indexed relayer, bool finalCallSuccess);
+    event InvoiceClaimed(bytes32 indexed invoiceHash, address indexed relayer, bool finalCallSuccess);
     event InvoiceRefunded(bytes32 indexed invoiceHash, address indexed refundAddress);
 
     event VaultTransferStarted(address indexed vaultAddr, address indexed landingAddr, bytes32 indexed relaySalt);
-    event VaultTransferFastFinished(address indexed landingAddr, address indexed relayer);
-    event VaultTransferClaimed(address indexed landingAddr, address indexed relayer);
+    event VaultTransferFastFinished(address indexed landingAddr, address indexed relayer, bool finalCallSuccess);
+    event VaultTransferClaimed(address indexed landingAddr, address indexed relayer, bool finalCallSuccess);
     event VaultRefunded(address indexed vaultAddr, address indexed refundAddress);
 
     event FeeConfigUpdated(FeeConfig config);
@@ -204,14 +210,16 @@ interface IKiraPayGateway {
     function landingClaimed(address landingAddr) external view returns (bool);
 
     /**
-     * @notice Returns true if the invoice is expired. expiresAt == 0 is always considered expired.
+     * @notice Returns true if the invoice is expired.
+     * @dev Invoice.expiresAt must be non-zero.
      * @param invoice  The invoice to check.
      * @return Whether the invoice has expired.
      */
     function isInvoiceExpired(Invoice calldata invoice) external view returns (bool);
 
     /**
-     * @notice Returns true if the vault is expired. expiresAt == 0 is always considered expired.
+     * @notice Returns true if the vault is expired.
+     * @dev ReusableVaultParams.expiresAt must be non-zero.
      * @param params  The vault params to check.
      * @return Whether the vault has expired.
      */
@@ -221,7 +229,8 @@ interface IKiraPayGateway {
 
     /**
      * @notice Sets the protocol fee configuration.
-     * @dev Max 10% (1000 bps) per tier. collector must be non-zero to enable fees.
+     * @dev Max 10% (1000 bps) per tier. Set collector to address(0) to disable fees entirely.
+     * @dev Set collector to address(0) to disable fees entirely.
      * @param config The new fee configuration.
      */
     function setFeeConfig(FeeConfig calldata config) external;
@@ -402,7 +411,6 @@ interface IKiraPayGateway {
      * @notice ANY CHAIN. Refunds all listed tokens from an expired vault to params.refundAddress.
      * @dev NOT gated by whenNotPaused — refunds must remain callable even when the gateway is paused.
      *      Reverts with VaultNotExpired if isVaultExpired returns false.
-     *      expiresAt == 0 is treated as expired and allows an immediate refund.
      * @param params  The vault params.
      * @param tokens  Tokens to sweep back (include address(0) for native ETH).
      */

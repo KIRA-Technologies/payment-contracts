@@ -57,6 +57,8 @@ interface IKiraBridger {
      * @param toChainId       Destination chain ID.
      * @param toAddress       Recipient on the destination chain.
      * @param bridgeTokenOut  Token and exact amount to deliver on destination.
+     * @param bridgeTokenIn   Source-side token the bridge consumes (address(0) for native ETH).
+     * @param inAmount        Amount of bridgeTokenIn required. Pre-computed by the caller.
      * @param refundAddress   Where to refund tokens if the bridge fails.
      * @param extraData       Bridge-specific encoded parameters forwarded to adapter.
      */
@@ -64,6 +66,8 @@ interface IKiraBridger {
         uint256 toChainId,
         address toAddress,
         TokenAmount calldata bridgeTokenOut,
+        address bridgeTokenIn,
+        uint256 inAmount,
         address refundAddress,
         bytes calldata extraData
     ) external payable;
