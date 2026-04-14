@@ -121,13 +121,17 @@ contract KiraBridgerTest is Test {
         TokenAmount memory out = TokenAmount({token: IERC20(address(bridgeToken)), amount: BRIDGE_AMOUNT});
         vm.prank(makeAddr("hacker"));
         vm.expectRevert(IKiraBridger.NotGateway.selector);
-        bridger.sendToChain(DEST_CHAIN, makeAddr("to"), out, makeAddr("refund"), "");
+        bridger.sendToChain(
+            DEST_CHAIN, makeAddr("to"), out, address(bridgeToken), BRIDGE_AMOUNT, makeAddr("refund"), ""
+        );
     }
 
     function test_sendToChain_adapterNotSet_reverts() public {
         TokenAmount memory out = TokenAmount({token: IERC20(address(bridgeToken)), amount: BRIDGE_AMOUNT});
         vm.expectRevert(IKiraBridger.AdapterNotSet.selector);
-        bridger.sendToChain(DEST_CHAIN, makeAddr("to"), out, makeAddr("refund"), "");
+        bridger.sendToChain(
+            DEST_CHAIN, makeAddr("to"), out, address(bridgeToken), BRIDGE_AMOUNT, makeAddr("refund"), ""
+        );
     }
 
     function test_sendToChain_erc20_delegatesToAdapter() public {
@@ -145,7 +149,7 @@ contract KiraBridgerTest is Test {
         vm.expectEmit(true, false, false, true);
         emit MockBridgeAdapter.BridgeSent(DEST_CHAIN, to, address(bridgeToken), BRIDGE_AMOUNT);
 
-        bridger.sendToChain(DEST_CHAIN, to, out, refund, "");
+        bridger.sendToChain(DEST_CHAIN, to, out, address(bridgeToken), BRIDGE_AMOUNT, refund, "");
     }
 
     function test_sendToChain_eth_delegatesToAdapter() public {
@@ -158,7 +162,7 @@ contract KiraBridgerTest is Test {
 
         TokenAmount memory out = TokenAmount({token: IERC20(address(0)), amount: 1 ether});
         // Should not revert — ETH forwarded to adapter
-        bridger.sendToChain{value: 0}(DEST_CHAIN, makeAddr("to"), out, makeAddr("refund"), "");
+        bridger.sendToChain{value: 0}(DEST_CHAIN, makeAddr("to"), out, address(0), 1 ether, makeAddr("refund"), "");
     }
 
     /* ================ Multiple chains ================ */

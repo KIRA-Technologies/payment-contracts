@@ -33,9 +33,9 @@ contract GatewayAdminTest is BaseTest {
         assertFalse(gateway.isRelayer(RELAYER));
     }
 
-    function test_setRelayer_zeroAddress_reverts() public {
+    function test_setRelayer_InvalidRecipient_reverts() public {
         vm.prank(OWNER);
-        vm.expectRevert(IKiraPayGateway.ZeroAddress.selector);
+        vm.expectRevert(IKiraPayGateway.InvalidRecipient.selector);
         gateway.setRelayer(address(0), true);
     }
 
@@ -53,9 +53,9 @@ contract GatewayAdminTest is BaseTest {
         assertEq(address(gateway.pricer()), address(newPricer));
     }
 
-    function test_setPricer_zeroAddress_reverts() public {
+    function test_setPricer_InvalidRecipient_reverts() public {
         vm.prank(OWNER);
-        vm.expectRevert(IKiraPayGateway.ZeroAddress.selector);
+        vm.expectRevert(IKiraPayGateway.InvalidRecipient.selector);
         gateway.setPricer(IKiraPayPricer(address(0)));
     }
 
@@ -299,11 +299,16 @@ contract GatewayAdminTest is BaseTest {
         gateway.setFeeConfig(config);
     }
 
-    function test_setFeeConfig_zeroCollector_reverts() public {
-        FeeConfig memory config = FeeConfig({baseFeeBps: 30, routedFeeBps: 50, collector: address(0)});
+    function test_setFeeConfig_zeroCollector_clearsCollector() public {
+        // First enable fees with a real collector.
         vm.prank(OWNER);
-        vm.expectRevert(IKiraPayGateway.ZeroCollector.selector);
-        gateway.setFeeConfig(config);
+        gateway.setFeeConfig(FeeConfig({baseFeeBps: 30, routedFeeBps: 50, collector: FEE_COLLECTOR}));
+        assertEq(gateway.feeConfig().collector, FEE_COLLECTOR);
+
+        // Setting collector to address(0) is now allowed — it disables fee collection entirely.
+        vm.prank(OWNER);
+        gateway.setFeeConfig(FeeConfig({baseFeeBps: 0, routedFeeBps: 0, collector: address(0)}));
+        assertEq(gateway.feeConfig().collector, address(0));
     }
 
     function test_setFeeConfig_onlyOwner_reverts() public {

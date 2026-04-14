@@ -91,6 +91,26 @@ contract VaultCrossChainTest is BaseTest {
         assertGe(bridgeToken.balanceOf(address(mockAdapter)), adapterBalBefore);
     }
 
+    function test_startVaultTransfer_crossChain_noSwap_wrongPaymentToken_reverts() public {
+        uint256 paidAmount = 500e6;
+        ReusableVaultParams memory params = _makeCrossChainVaultParams(usdc);
+        _depositToVault(params, weth, 1e18);
+
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.TokenMismatch.selector);
+        gateway.startVaultTransfer(
+            params,
+            weth,
+            paidAmount,
+            TokenAmount({token: bridgeToken, amount: paidAmount}),
+            bytes32(uint256(12)),
+            _emptyPriceData(),
+            _emptyPriceData(),
+            _noSwapRoute(),
+            ""
+        );
+    }
+
     function test_startVaultTransfer_crossChain_reusable_differentSalts() public {
         // The vault is reusable: two deposits with different salts → two independent landings.
         uint256 paidAmount = 200e6;
@@ -245,7 +265,7 @@ contract VaultCrossChainTest is BaseTest {
         // Second call with the same salt → same landing → revert
         _depositToVault(params, bridgeToken, paidAmount);
         vm.prank(RELAYER);
-        vm.expectRevert(IKiraPayGateway.landingAlreadyUsed.selector);
+        vm.expectRevert(IKiraPayGateway.LandingAlreadyUsed.selector);
         gateway.startVaultTransfer(
             params,
             bridgeToken,
@@ -300,7 +320,7 @@ contract VaultCrossChainTest is BaseTest {
 
         vm.prank(RELAYER);
         vm.expectEmit(true, true, false, false);
-        emit IKiraPayGateway.VaultTransferFastFinished(landingAddr, RELAYER);
+        emit IKiraPayGateway.VaultTransferFastFinished(landingAddr, RELAYER, false);
         gateway.fastFinishVaultTransfer(landing, params, bridgeAmount, usdcPrice, usdcPrice);
     }
 
@@ -329,7 +349,7 @@ contract VaultCrossChainTest is BaseTest {
         gateway.fastFinishVaultTransfer(landing, params, bridgeAmount, usdcPrice, usdcPrice);
 
         vm.prank(RELAYER);
-        vm.expectRevert(IKiraPayGateway.landingAlreadyFastFinished.selector);
+        vm.expectRevert(IKiraPayGateway.LandingAlreadyFastFinished.selector);
         gateway.fastFinishVaultTransfer(landing, params, bridgeAmount, usdcPrice, usdcPrice);
     }
 
@@ -349,7 +369,7 @@ contract VaultCrossChainTest is BaseTest {
 
         // Now try to fast-finish → already claimed
         vm.prank(RELAYER);
-        vm.expectRevert(IKiraPayGateway.landingAlreadyClaimed.selector);
+        vm.expectRevert(IKiraPayGateway.LandingAlreadyClaimed.selector);
         gateway.fastFinishVaultTransfer(landing, params, bridgeAmount, usdcPrice, usdcPrice);
     }
 
@@ -404,7 +424,7 @@ contract VaultCrossChainTest is BaseTest {
 
         vm.prank(RELAYER);
         vm.expectEmit(true, true, false, false);
-        emit IKiraPayGateway.VaultTransferClaimed(landingAddr, RELAYER);
+        emit IKiraPayGateway.VaultTransferClaimed(landingAddr, RELAYER, false);
         gateway.claimVaultTransfer(landing, params, usdcPrice, usdcPrice, _noSwapRoute());
     }
 
@@ -454,7 +474,14 @@ contract VaultCrossChainTest is BaseTest {
         // Fund landing with bridged USDC
         usdc.mint(landingAddr, bridgeAmount);
 
-        SwapRoute memory route = _makeSwapRoute(usdc, bridgeAmount, weth, wethAmount);
+        SwapRoute memory route = SwapRoute({
+            router: address(mockRouter),
+            data: abi.encodeCall(mockRouter.swap, (address(usdc), bridgeAmount, address(weth), wethAmount)),
+            tokenIn: usdc,
+            amountIn: bridgeAmount,
+            tokenOut: weth,
+            surplusRecipient: RECIPIENT
+        });
         PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
         PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
 
@@ -483,7 +510,7 @@ contract VaultCrossChainTest is BaseTest {
         // Second claim
         usdc.mint(landingAddr, bridgeAmount);
         vm.prank(RELAYER);
-        vm.expectRevert(IKiraPayGateway.landingAlreadyClaimed.selector);
+        vm.expectRevert(IKiraPayGateway.LandingAlreadyClaimed.selector);
         gateway.claimVaultTransfer(landing, params, usdcPrice, usdcPrice, _noSwapRoute());
     }
 

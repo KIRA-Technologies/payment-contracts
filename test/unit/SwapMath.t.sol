@@ -10,6 +10,18 @@ import {PriceData} from "../../src/interfaces/IKiraPayPricer.sol";
 
 import {MockERC20} from "../base/MockContracts.sol";
 
+/// @dev Thin wrapper so tests can call the internal SwapMath.computeMinSwapOutput.
+contract SwapMathWrapper {
+    function computeMinSwapOutput(
+        PriceData memory sellTokenPrice,
+        PriceData memory buyTokenPrice,
+        uint256 sellAmount,
+        uint256 maxSlippage
+    ) external view returns (TokenAmount memory) {
+        return SwapMath.computeMinSwapOutput(sellTokenPrice, buyTokenPrice, sellAmount, maxSlippage);
+    }
+}
+
 /// @notice Unit tests for SwapMath library.
 contract SwapMathTest is Test {
     /* ================ Token mocks ================ */
@@ -19,11 +31,14 @@ contract SwapMathTest is Test {
     MockERC20 internal wbtc; // 8 decimals
     MockERC20 internal dai; // 18 decimals
 
+    SwapMathWrapper internal swapMath;
+
     function setUp() public {
         usdc = new MockERC20("USDC", "USDC", 6);
         weth = new MockERC20("WETH", "WETH", 18);
         wbtc = new MockERC20("WBTC", "WBTC", 8);
         dai = new MockERC20("DAI", "DAI", 18);
+        swapMath = new SwapMathWrapper();
     }
 
     /* ================ Same-decimal path (18→18) ================ */
@@ -33,7 +48,7 @@ contract SwapMathTest is Test {
         PriceData memory sellPrice = _price(address(weth), 3000e18);
         PriceData memory buyPrice = _price(address(dai), 1e18);
 
-        TokenAmount memory out = SwapMath.computeMinSwapOutput(sellPrice, buyPrice, 1e18, 0);
+        TokenAmount memory out = swapMath.computeMinSwapOutput(sellPrice, buyPrice, 1e18, 0);
         assertEq(out.amount, 3000e18);
         assertEq(address(out.token), address(dai));
     }
@@ -43,7 +58,7 @@ contract SwapMathTest is Test {
         PriceData memory sellPrice = _price(address(weth), 3000e18);
         PriceData memory buyPrice = _price(address(dai), 1e18);
 
-        TokenAmount memory out = SwapMath.computeMinSwapOutput(sellPrice, buyPrice, 1e18, 100); // 100 bps = 1%
+        TokenAmount memory out = swapMath.computeMinSwapOutput(sellPrice, buyPrice, 1e18, 100); // 100 bps = 1%
         assertEq(out.amount, 2970e18);
     }
 
@@ -52,7 +67,7 @@ contract SwapMathTest is Test {
         PriceData memory sellPrice = _price(address(weth), 3000e18);
         PriceData memory buyPrice = _price(address(dai), 1e18);
 
-        TokenAmount memory out = SwapMath.computeMinSwapOutput(sellPrice, buyPrice, 1e18, 10_000);
+        TokenAmount memory out = swapMath.computeMinSwapOutput(sellPrice, buyPrice, 1e18, 10_000);
         assertEq(out.amount, 0);
     }
 
@@ -63,7 +78,7 @@ contract SwapMathTest is Test {
         PriceData memory sellPrice = _price(address(weth), 3000e18);
         PriceData memory buyPrice = _price(address(usdc), 1e18);
 
-        TokenAmount memory out = SwapMath.computeMinSwapOutput(sellPrice, buyPrice, 1e18, 0);
+        TokenAmount memory out = swapMath.computeMinSwapOutput(sellPrice, buyPrice, 1e18, 0);
         assertEq(out.amount, 3000e6);
         assertEq(address(out.token), address(usdc));
     }
@@ -73,7 +88,7 @@ contract SwapMathTest is Test {
         PriceData memory sellPrice = _price(address(weth), 3000e18);
         PriceData memory buyPrice = _price(address(usdc), 1e18);
 
-        TokenAmount memory out = SwapMath.computeMinSwapOutput(sellPrice, buyPrice, 1e18, 50);
+        TokenAmount memory out = swapMath.computeMinSwapOutput(sellPrice, buyPrice, 1e18, 50);
         assertEq(out.amount, 2985e6);
     }
 
@@ -84,7 +99,7 @@ contract SwapMathTest is Test {
         PriceData memory sellPrice = _price(address(usdc), 1e18);
         PriceData memory buyPrice = _price(address(weth), 3000e18);
 
-        TokenAmount memory out = SwapMath.computeMinSwapOutput(sellPrice, buyPrice, 3000e6, 0);
+        TokenAmount memory out = swapMath.computeMinSwapOutput(sellPrice, buyPrice, 3000e6, 0);
         assertEq(out.amount, 1e18);
         assertEq(address(out.token), address(weth));
     }
@@ -94,7 +109,7 @@ contract SwapMathTest is Test {
         PriceData memory sellPrice = _price(address(usdc), 1e18);
         PriceData memory buyPrice = _price(address(weth), 3000e18);
 
-        TokenAmount memory out = SwapMath.computeMinSwapOutput(sellPrice, buyPrice, 1500e6, 0);
+        TokenAmount memory out = swapMath.computeMinSwapOutput(sellPrice, buyPrice, 1500e6, 0);
         assertEq(out.amount, 0.5e18);
     }
 
@@ -105,7 +120,7 @@ contract SwapMathTest is Test {
         PriceData memory sellPrice = _price(address(wbtc), 60000e18);
         PriceData memory buyPrice = _price(address(weth), 3000e18);
 
-        TokenAmount memory out = SwapMath.computeMinSwapOutput(sellPrice, buyPrice, 1e8, 0);
+        TokenAmount memory out = swapMath.computeMinSwapOutput(sellPrice, buyPrice, 1e8, 0);
         assertEq(out.amount, 20e18);
     }
 
@@ -116,7 +131,7 @@ contract SwapMathTest is Test {
         PriceData memory sellPrice = _price(address(weth), 3000e18);
         PriceData memory buyPrice = _price(address(wbtc), 60000e18);
 
-        TokenAmount memory out = SwapMath.computeMinSwapOutput(sellPrice, buyPrice, 3000e18, 0);
+        TokenAmount memory out = swapMath.computeMinSwapOutput(sellPrice, buyPrice, 3000e18, 0);
         assertEq(out.amount, 150e8);
     }
 
@@ -126,24 +141,24 @@ contract SwapMathTest is Test {
         PriceData memory sellPrice = _price(address(weth), 3000e18);
         PriceData memory buyPrice = _price(address(usdc), 1e18);
 
-        vm.expectRevert("SwapMath: slippage > 100%");
-        SwapMath.computeMinSwapOutput(sellPrice, buyPrice, 1e18, 10_001);
+        vm.expectRevert(SwapMath.SlippageTooHigh.selector);
+        swapMath.computeMinSwapOutput(sellPrice, buyPrice, 1e18, 10_001);
     }
 
     function test_computeMinSwapOutput_zeroSellPrice_reverts() public {
         PriceData memory sellPrice = _price(address(weth), 0);
         PriceData memory buyPrice = _price(address(usdc), 1e18);
 
-        vm.expectRevert("SwapMath: sell price zero");
-        SwapMath.computeMinSwapOutput(sellPrice, buyPrice, 1e18, 0);
+        vm.expectRevert(SwapMath.SellPriceZero.selector);
+        swapMath.computeMinSwapOutput(sellPrice, buyPrice, 1e18, 0);
     }
 
     function test_computeMinSwapOutput_zeroBuyPrice_reverts() public {
         PriceData memory sellPrice = _price(address(weth), 3000e18);
         PriceData memory buyPrice = _price(address(usdc), 0);
 
-        vm.expectRevert("SwapMath: buy price zero");
-        SwapMath.computeMinSwapOutput(sellPrice, buyPrice, 1e18, 0);
+        vm.expectRevert(SwapMath.BuyPriceZero.selector);
+        swapMath.computeMinSwapOutput(sellPrice, buyPrice, 1e18, 0);
     }
 
     /* ================ Fuzz tests ================ */
@@ -164,8 +179,8 @@ contract SwapMathTest is Test {
         PriceData memory sp = _price(address(usdc), sellPriceUsd);
         PriceData memory bp = _price(address(weth), buyPriceUsd);
 
-        TokenAmount memory outWithSlippage = SwapMath.computeMinSwapOutput(sp, bp, sellAmount, slippage);
-        TokenAmount memory outNoSlippage = SwapMath.computeMinSwapOutput(sp, bp, sellAmount, 0);
+        TokenAmount memory outWithSlippage = swapMath.computeMinSwapOutput(sp, bp, sellAmount, slippage);
+        TokenAmount memory outNoSlippage = swapMath.computeMinSwapOutput(sp, bp, sellAmount, 0);
 
         // Output with slippage must be <= output without slippage
         assertLe(outWithSlippage.amount, outNoSlippage.amount);
@@ -183,8 +198,8 @@ contract SwapMathTest is Test {
         PriceData memory sp = _price(address(weth), sellPriceUsd);
         PriceData memory bp = _price(address(usdc), buyPriceUsd);
 
-        TokenAmount memory out1 = SwapMath.computeMinSwapOutput(sp, bp, baseAmount, 0);
-        TokenAmount memory out2 = SwapMath.computeMinSwapOutput(sp, bp, uint256(baseAmount) * 2, 0);
+        TokenAmount memory out1 = swapMath.computeMinSwapOutput(sp, bp, baseAmount, 0);
+        TokenAmount memory out2 = swapMath.computeMinSwapOutput(sp, bp, uint256(baseAmount) * 2, 0);
 
         // Doubling sell amount should roughly double output (allow for rounding)
         assertApproxEqAbs(out2.amount, out1.amount * 2, 2);
@@ -198,7 +213,7 @@ contract SwapMathTest is Test {
         PriceData memory sp = _price(address(weth), sellPriceUsd);
         PriceData memory bp = _price(address(usdc), buyPriceUsd);
 
-        TokenAmount memory out = SwapMath.computeMinSwapOutput(sp, bp, 0, 0);
+        TokenAmount memory out = swapMath.computeMinSwapOutput(sp, bp, 0, 0);
         assertEq(out.amount, 0);
     }
 
