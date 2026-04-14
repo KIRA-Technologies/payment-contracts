@@ -49,7 +49,7 @@ struct ReusableVaultParams {
     address refundAddress;
     /// Optional calldata forwarded to a payment handler on delivery.
     bytes finalCallData;
-    /// Timestamp after which anyone can call refundVault. 0 = never expires.
+    /// Timestamp after which anyone can call refundVault (must be non-zero).
     uint256 expiresAt;
 }
 

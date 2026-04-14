@@ -110,11 +110,11 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
         IKiraBridger _kiraBridger,
         uint256 _defaultSlippageBps
     ) Ownable(_owner) {
-        require(address(_executor) != address(0), ZeroAddress());
-        require(address(_pricer) != address(0), ZeroAddress());
-        require(address(_invoiceFactory) != address(0), ZeroAddress());
-        require(address(_vaultFactory) != address(0), ZeroAddress());
-        require(address(_kiraBridger) != address(0), ZeroAddress());
+        require(address(_executor) != address(0), InvalidRecipient());
+        require(address(_pricer) != address(0), InvalidRecipient());
+        require(address(_invoiceFactory) != address(0), InvalidRecipient());
+        require(address(_vaultFactory) != address(0), InvalidRecipient());
+        require(address(_kiraBridger) != address(0), InvalidRecipient());
         require(_defaultSlippageBps <= 10_000, SlippageTooHigh());
 
         // Deploy the KiraBridgeLanding implementation.
@@ -149,13 +149,13 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
 
     /// @inheritdoc IKiraPayGateway
     function setPricer(IKiraPayPricer _pricer) external onlyOwner {
-        require(address(_pricer) != address(0), ZeroAddress());
+        require(address(_pricer) != address(0), InvalidRecipient());
         pricer = _pricer;
     }
 
     /// @inheritdoc IKiraPayGateway
     function setRelayer(address relayer, bool allowed) external onlyOwner {
-        require(relayer != address(0), ZeroAddress());
+        require(relayer != address(0), InvalidRecipient());
         isRelayer[relayer] = allowed;
         emit RelayerSet(relayer, allowed);
     }
@@ -191,8 +191,9 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
 
     /// @inheritdoc IKiraPayGateway
     function setFeeConfig(FeeConfig calldata config) external onlyOwner {
-        if (config.baseFeeBps > 1000 || config.routedFeeBps > 1000) revert FeeTooHigh();
-        if (config.collector == address(0)) revert ZeroCollector();
+        if (config.baseFeeBps > 1000 || config.routedFeeBps > 1000) {
+            revert FeeTooHigh();
+        }
         _feeConfig = config;
         emit FeeConfigUpdated(config);
     }
@@ -209,6 +210,7 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
         SwapRoute calldata swapRoute,
         bytes calldata bridgeExtraData
     ) external onlyRelayer whenNotPaused nonReentrant {
+        _validateInvoice(invoice);
         bytes32 invoiceHash = keccak256(abi.encode(invoice));
         require(invoiceStates[invoiceHash] == InvoiceState.UNSEEN, InvoiceAlreadyProcessed());
         require(!isInvoiceExpired(invoice), InvoiceExpired());
@@ -221,6 +223,7 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
         //------ SAME CHAIN PAYMENT --//
 
         uint256 paymentTokenConsumed;
+        bool finalCallSuccess;
 
         if (invoice.toChainId == block.chainid) {
             require(
@@ -229,28 +232,33 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
             // Set the invoice as complete.
             invoiceStates[invoiceHash] = InvoiceState.COMPLETE;
 
+            // Pay back the fast-finisher if applicable.
+            address fastFinisher = invoiceFastFinisher[invoiceHash];
+            address deliveryTarget = fastFinisher != address(0) ? fastFinisher : invoice.recipientAddress;
+            bytes memory finalCallData = fastFinisher != address(0) ? bytes("") : invoice.finalCallData;
+
             //------ WITH SWAP ------//
 
             if (swapRoute.router != address(0)) {
                 require(address(swapRoute.tokenIn) == address(paymentToken), TokenMismatch());
                 require(address(swapRoute.tokenOut) == address(invoice.toToken), TokenMismatch());
 
-                _handleSwapAndFinalCall(
+                (, finalCallSuccess) = _handleSwapAndFinalCall(
                     paymentTokenPrice,
                     secondTokenPrice,
                     swapRoute,
                     availableAmount,
-                    invoice.recipientAddress,
+                    deliveryTarget,
                     invoice.toAmount,
-                    invoice.finalCallData,
+                    finalCallData,
                     true
                 );
                 paymentTokenConsumed = swapRoute.amountIn;
             } else {
                 //------ NO SWAP ------//
 
-                // Deliver the tokens to the invoice owner or to the handler.
-                _deliver(invoice.toToken, invoice.recipientAddress, invoice.finalCallData, invoice.toAmount);
+                // // Deliver to the fast-finisher (repayment) or the invoice owner.
+                finalCallSuccess = _deliver(invoice.toToken, deliveryTarget, finalCallData, invoice.toAmount);
                 paymentTokenConsumed = invoice.toAmount;
             }
         } else {
@@ -272,7 +280,7 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
                 require(address(swapRoute.tokenOut) == bridgeTokenIn, TokenMismatch());
 
                 // Swap and deliver the tokens back to this contract.
-                amountProcessed = _handleSwapAndFinalCall(
+                (amountProcessed, finalCallSuccess) = _handleSwapAndFinalCall(
                     paymentTokenPrice,
                     secondTokenPrice,
                     swapRoute,
@@ -286,6 +294,8 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
                 paymentTokenConsumed = swapRoute.amountIn;
             } else {
                 // No swap: paymentToken must be the bridge input token.
+                require(address(paymentToken) == bridgeTokenIn, TokenMismatch());
+                require(availableAmount >= inAmount, InsufficientAmount());
                 paymentTokenConsumed = inAmount;
             }
 
@@ -312,7 +322,7 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
             if (fc.collector != address(0)) {
                 bool isRouted = swapRoute.router != address(0) || invoice.toChainId != block.chainid;
                 uint256 effectiveBps = isRouted ? fc.routedFeeBps : fc.baseFeeBps;
-                uint256 fee = paymentTokenConsumed * effectiveBps / 10_000;
+                uint256 fee = (paymentTokenConsumed * effectiveBps) / 10_000;
                 uint256 protocolFee = surplus >= fee ? fee : 0;
                 if (protocolFee > 0) {
                     _collectFee(paymentToken, protocolFee);
@@ -324,11 +334,12 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
             TokenUtils.transfer(paymentToken, payable(invoice.refundAddress), surplus);
         }
 
-        emit InvoiceProcessed(invoiceHash, address(invoiceVault), invoiceStates[invoiceHash]);
+        emit InvoiceProcessed(invoiceHash, address(invoiceVault), invoiceStates[invoiceHash], finalCallSuccess);
     }
 
     /// @inheritdoc IKiraPayGateway
     function fastFinishInvoice(Invoice calldata invoice) external onlyRelayer whenNotPaused nonReentrant {
+        _validateInvoice(invoice);
         require(invoice.toChainId == block.chainid, WrongChain());
         require(!isInvoiceExpired(invoice), InvoiceExpired());
         bytes32 invoiceHash = keccak256(abi.encode(invoice));
@@ -340,9 +351,10 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
 
         // Pull exactly toAmount from relayer and deliver to recipient.
         TokenUtils.transferFrom(invoice.toToken, msg.sender, address(this), invoice.toAmount);
-        _deliver(invoice.toToken, invoice.recipientAddress, invoice.finalCallData, invoice.toAmount);
+        bool finalCallSuccess =
+            _deliver(invoice.toToken, invoice.recipientAddress, invoice.finalCallData, invoice.toAmount);
 
-        emit InvoiceFastFinished(invoiceHash, msg.sender);
+        emit InvoiceFastFinished(invoiceHash, msg.sender, finalCallSuccess);
     }
 
     /// @inheritdoc IKiraPayGateway
@@ -353,6 +365,7 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
         PriceData calldata toTokenPrice,
         SwapRoute calldata swapRoute
     ) external onlyRelayer whenNotPaused nonReentrant {
+        _validateInvoice(invoice);
         require(invoice.toChainId == block.chainid, WrongChain());
         bytes32 invoiceHash = keccak256(abi.encode(invoice));
         require(invoiceStates[invoiceHash] != InvoiceState.COMPLETE, InvoiceAlreadyClaimed());
@@ -367,6 +380,7 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
 
         address fastFinisher = invoiceFastFinisher[invoiceHash];
         uint256 paymentTokenConsumed;
+        bool finalCallSuccess;
 
         if (fastFinisher != address(0)) {
             // Repay the relayer who fast-finished (full bridged balance swept from the vault).
@@ -378,7 +392,7 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
             require(address(swapRoute.tokenIn) == address(bridgeTokenOut.token), TokenMismatch());
             require(address(swapRoute.tokenOut) == address(invoice.toToken), TokenMismatch());
 
-            _handleSwapAndFinalCall(
+            (, finalCallSuccess) = _handleSwapAndFinalCall(
                 bridgeTokenOutPrice,
                 toTokenPrice,
                 swapRoute,
@@ -393,7 +407,8 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
             //------ NO SWAP ------//
 
             require(address(bridgeTokenOut.token) == address(invoice.toToken), TokenMismatch());
-            _deliver(invoice.toToken, invoice.recipientAddress, invoice.finalCallData, invoice.toAmount);
+            finalCallSuccess =
+                _deliver(invoice.toToken, invoice.recipientAddress, invoice.finalCallData, invoice.toAmount);
             paymentTokenConsumed = invoice.toAmount;
         }
 
@@ -403,11 +418,12 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
             TokenUtils.transfer(bridgeTokenOut.token, payable(invoice.refundAddress), surplus);
         }
 
-        emit InvoiceClaimed(invoiceHash, msg.sender);
+        emit InvoiceClaimed(invoiceHash, msg.sender, finalCallSuccess);
     }
 
     /// @inheritdoc IKiraPayGateway
     function refundInvoice(Invoice calldata invoice, IERC20 token) external nonReentrant {
+        _validateInvoice(invoice);
         require(isInvoiceExpired(invoice), InvoiceNotExpired());
         bytes32 invoiceHash = keccak256(abi.encode(invoice));
 
@@ -442,6 +458,7 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
         SwapRoute calldata swapRoute,
         bytes calldata bridgeExtraData
     ) external onlyRelayer whenNotPaused nonReentrant {
+        _validateVaultParams(params);
         require(paidAmount > 0, ZeroAmount());
         require(!isVaultExpired(params), VaultExpired());
 
@@ -452,15 +469,11 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
         bool sameChain = params.toChainId == block.chainid;
         address landingAddr;
 
-        if (!sameChain) {
-            // Compute landing address and guard against landing replay.
-            BridgeLandingParams memory landing = BridgeLandingParams({
-                vaultAddr: vaultAddr, relaySalt: relaySalt, bridgeTokenOut: bridgeTokenOut, sourceChainId: block.chainid
-            });
-            (landingAddr,) = _landingAddress(landing);
-            require(!bridgeLandingUsed[landingAddr], landingAlreadyUsed());
-            bridgeLandingUsed[landingAddr] = true;
-        }
+        // Compute landing address and guard against landing replay.
+        BridgeLandingParams memory landing = BridgeLandingParams({
+            vaultAddr: vaultAddr, relaySalt: relaySalt, bridgeTokenOut: bridgeTokenOut, sourceChainId: block.chainid
+        });
+        (landingAddr,) = _landingAddress(landing);
 
         // Sweep the paidAmount from the vault.
         uint256 availableAmount = reusableVault.sweep(params, paymentToken, payable(address(this)), paidAmount);
@@ -477,7 +490,7 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
                 bool isRouted = swapRoute.router != address(0) || !sameChain;
                 uint256 effectiveBps = isRouted ? fc.routedFeeBps : fc.baseFeeBps;
                 if (effectiveBps > 0) {
-                    uint256 fee = availableAmount * effectiveBps / (10_000 + effectiveBps);
+                    uint256 fee = (availableAmount * effectiveBps) / (10_000 + effectiveBps);
                     if (fee > 0) {
                         _collectFee(paymentToken, fee);
                         availableAmount -= fee;
@@ -488,8 +501,19 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
 
         //------ SAME CHAIN PAYMENT --//
 
+        bool finalCallSuccess;
+
         if (sameChain) {
             require(address(paymentToken) == address(params.toToken) || swapRoute.router != address(0), TokenMismatch());
+
+            // Pay back the fast-finisher if applicable.
+            // Compute landing address — links this call to any prior fastFinishVaultTransfer.
+            // relaySalt and bridgeTokenOut must match the values the fast-finisher used.
+            require(!landingClaimed[landingAddr], LandingAlreadyClaimed());
+            landingClaimed[landingAddr] = true;
+            address fastFinisher = landingFastFinisher[landingAddr];
+            address deliveryTarget = fastFinisher != address(0) ? fastFinisher : params.toAddress;
+            bytes memory callData = fastFinisher != address(0) ? bytes("") : params.finalCallData;
 
             //------ WITH SWAP ------//
 
@@ -498,30 +522,29 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
                 require(swapRoute.amountIn == availableAmount, NotPaidAmount());
                 require(address(swapRoute.tokenOut) == address(params.toToken), TokenMismatch());
 
-                TokenAmount memory minOut = SwapMath.computeMinSwapOutput(
-                    paymentTokenPrice, secondTokenPrice, swapRoute.amountIn, defaultSlippageBps
-                );
-
-                _handleSwapAndFinalCall(
+                (, finalCallSuccess) = _handleSwapAndFinalCall(
                     paymentTokenPrice,
                     secondTokenPrice,
                     swapRoute,
                     availableAmount,
-                    params.toAddress,
-                    minOut.amount,
-                    params.finalCallData,
+                    deliveryTarget,
+                    0, // 0 = defer to gateway's computed slippage floor (defaultSlippageBps)
+                    callData,
                     false
                 );
             } else {
                 //------ NO SWAP ------//
 
-                _deliver(params.toToken, params.toAddress, params.finalCallData, availableAmount);
+                finalCallSuccess = _deliver(params.toToken, deliveryTarget, callData, availableAmount);
             }
         } else {
             //------ CROSS-CHAIN PAYMENT --//
+            require(!bridgeLandingUsed[landingAddr], LandingAlreadyUsed());
+            bridgeLandingUsed[landingAddr] = true;
 
             // Get the inAmount from the bridge adapter (needed for both swap and no-swap paths).
             (address bridgeTokenIn, uint256 inAmount) = kiraBridger.getBridgeTokenIn(params.toChainId, bridgeTokenOut);
+            require(availableAmount >= inAmount, InsufficientAmount());
 
             IERC20 bridgeToken = paymentToken;
             uint256 amountProcessed = inAmount;
@@ -535,7 +558,7 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
                 require(swapRoute.surplusRecipient == params.toAddress, SurplusRecipientMismatch());
                 require(address(swapRoute.tokenOut) == bridgeTokenIn, TokenMismatch());
 
-                amountProcessed = _handleSwapAndFinalCall(
+                (amountProcessed, finalCallSuccess) = _handleSwapAndFinalCall(
                     paymentTokenPrice,
                     secondTokenPrice,
                     swapRoute,
@@ -547,6 +570,8 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
                 );
                 bridgeToken = IERC20(bridgeTokenIn);
                 paymentTokenConsumed = swapRoute.amountIn;
+            } else {
+                require(address(paymentToken) == bridgeTokenIn, TokenMismatch());
             }
 
             //------ BRIDGE OUT ------//
@@ -579,10 +604,11 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
         PriceData calldata bridgeTokenOutPrice,
         PriceData calldata toTokenPrice
     ) external onlyRelayer whenNotPaused nonReentrant {
+        _validateVaultParams(params);
         require(params.toChainId == block.chainid, WrongChain());
         (address landingAddr,) = _landingAddress(landing);
-        require(!landingClaimed[landingAddr], landingAlreadyClaimed());
-        require(landingFastFinisher[landingAddr] == address(0), landingAlreadyFastFinished());
+        require(!landingClaimed[landingAddr], LandingAlreadyClaimed());
+        require(landingFastFinisher[landingAddr] == address(0), LandingAlreadyFastFinished());
 
         // Validate that amountToDeliver is at least the price-derived minimum.
         require(address(bridgeTokenOutPrice.token) == address(landing.bridgeTokenOut.token), TokenMismatch());
@@ -599,9 +625,9 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
 
         // Pull toToken from relayer and deliver to recipient.
         TokenUtils.transferFrom(params.toToken, msg.sender, address(this), amountToDeliver);
-        _deliver(params.toToken, params.toAddress, params.finalCallData, amountToDeliver);
+        bool finalCallSuccess = _deliver(params.toToken, params.toAddress, params.finalCallData, amountToDeliver);
 
-        emit VaultTransferFastFinished(landingAddr, msg.sender);
+        emit VaultTransferFastFinished(landingAddr, msg.sender, finalCallSuccess);
     }
 
     /// @inheritdoc IKiraPayGateway
@@ -612,9 +638,10 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
         PriceData calldata toTokenPrice,
         SwapRoute calldata swapRoute
     ) external onlyRelayer whenNotPaused nonReentrant {
+        _validateVaultParams(params);
         require(params.toChainId == block.chainid, WrongChain());
         (address landingAddr, bytes32 salt) = _landingAddress(landing);
-        require(!landingClaimed[landingAddr], landingAlreadyClaimed());
+        require(!landingClaimed[landingAddr], LandingAlreadyClaimed());
         landingClaimed[landingAddr] = true;
 
         // Deploy landing clone if not yet deployed.
@@ -628,6 +655,8 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
         uint256 bridgedAmount = IKiraBridgeLanding(payable(landingAddr)).pull(deliverToken);
         require(bridgedAmount > 0, NothingToClaim());
 
+        bool finalCallSuccess;
+
         address fastFinisher = landingFastFinisher[landingAddr];
         if (fastFinisher != address(0)) {
             // Repay the relayer who fast-finished.
@@ -639,16 +668,13 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
             require(address(swapRoute.tokenOut) == address(params.toToken), TokenMismatch());
             require(swapRoute.amountIn == bridgedAmount, NotPaidAmount());
 
-            TokenAmount memory minOut = SwapMath.computeMinSwapOutput(
-                bridgeTokenOutPrice, toTokenPrice, swapRoute.amountIn, defaultSlippageBps
-            );
-            _handleSwapAndFinalCall(
+            (, finalCallSuccess) = _handleSwapAndFinalCall(
                 bridgeTokenOutPrice,
                 toTokenPrice,
                 swapRoute,
                 bridgedAmount,
                 params.toAddress,
-                minOut.amount,
+                0, // 0 = defer to gateway's computed slippage floor (defaultSlippageBps)
                 params.finalCallData,
                 false
             );
@@ -656,14 +682,15 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
             //------ NO SWAP ------//
 
             require(address(deliverToken) == address(params.toToken), TokenMismatch());
-            _deliver(deliverToken, params.toAddress, params.finalCallData, bridgedAmount);
+            finalCallSuccess = _deliver(deliverToken, params.toAddress, params.finalCallData, bridgedAmount);
         }
 
-        emit VaultTransferClaimed(landingAddr, msg.sender);
+        emit VaultTransferClaimed(landingAddr, msg.sender, finalCallSuccess);
     }
 
     /// @inheritdoc IKiraPayGateway
-    function refundVault(ReusableVaultParams calldata params, IERC20[] calldata tokens) external {
+    function refundVault(ReusableVaultParams calldata params, IERC20[] calldata tokens) external nonReentrant {
+        _validateVaultParams(params);
         require(isVaultExpired(params), VaultNotExpired());
 
         IKiraReusableVault reusableVault = vaultFactory.createReusableVault(params);
@@ -680,12 +707,12 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
 
     /// @inheritdoc IKiraPayGateway
     function isInvoiceExpired(Invoice calldata invoice) public view returns (bool) {
-        return invoice.expiresAt == 0 || block.timestamp >= invoice.expiresAt;
+        return block.timestamp >= invoice.expiresAt;
     }
 
     /// @inheritdoc IKiraPayGateway
     function isVaultExpired(ReusableVaultParams calldata params) public view returns (bool) {
-        return params.expiresAt == 0 || block.timestamp >= params.expiresAt;
+        return block.timestamp >= params.expiresAt;
     }
 
     /* ================ Internal functions ================ */
@@ -699,6 +726,19 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
         emit ProtocolFeeCollected(address(token), amount);
     }
 
+    function _validateInvoice(Invoice calldata invoice) internal pure {
+        require(invoice.recipientAddress != address(0), InvalidRecipient());
+        require(invoice.refundAddress != address(0), InvalidRecipient());
+        require(invoice.toAmount > 0, ZeroAmount());
+        require(invoice.expiresAt != 0, InvalidExpiry());
+    }
+
+    function _validateVaultParams(ReusableVaultParams calldata params) internal pure {
+        require(params.toAddress != address(0), InvalidRecipient());
+        require(params.refundAddress != address(0), InvalidRecipient());
+        require(params.expiresAt != 0, InvalidExpiry());
+    }
+
     /**
      * @notice Validates price data, checks the swap route's minimum output against the
      *         price-derived floor, transfers tokens to the executor, and executes the swap.
@@ -707,7 +747,8 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
      * @param route       Swap route; router must be non-zero; `route.tokenOut` is the expected output token.
      * @param availableAmount  Amount being swept to the Gateway.
      * @param recipient       The recipient of the swap tokenOut.
-     * @param minSwapAmountOut Minimum output amount of `route.tokenOut` passed to the executor.
+     * @param minSwapAmountOut Caller-specified minimum swap output. Pass 0 to use the
+     *                         gateway's own price-floor (computed from defaultSlippageBps).
      * @param finalCallData   The final call data if any.
      * @param isInvoice       Whether the transfer is an invoice transfer.
      * @return amountProcessed  — returns the amount received from the swap.
@@ -721,7 +762,7 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
         uint256 minSwapAmountOut,
         bytes memory finalCallData,
         bool isInvoice
-    ) internal returns (uint256 amountProcessed) {
+    ) internal returns (uint256 amountProcessed, bool finalCallSuccess) {
         require(pricer.validatePrice(sellPrice), InvalidPrice());
         require(pricer.validatePrice(buyPrice), InvalidPrice());
         require(availableAmount >= route.amountIn, InsufficientAmount());
@@ -729,11 +770,17 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
 
         TokenAmount memory minOut =
             SwapMath.computeMinSwapOutput(sellPrice, buyPrice, route.amountIn, defaultSlippageBps);
-        require(minSwapAmountOut >= minOut.amount, SlippageTooHigh());
+
+        if (minSwapAmountOut == 0) {
+            minSwapAmountOut = minOut.amount;
+        } else {
+            require(minSwapAmountOut >= minOut.amount, SlippageTooHigh());
+        }
 
         // Transfer the amountIn of the swap route to the executor.
         TokenUtils.transfer(route.tokenIn, payable(address(executor)), route.amountIn);
-        amountProcessed = executor.swapAndTransfer(route, minSwapAmountOut, recipient, finalCallData, isInvoice);
+        (amountProcessed, finalCallSuccess) =
+            executor.swapAndTransfer(route, minSwapAmountOut, recipient, finalCallData, isInvoice);
     }
 
     /**
@@ -746,12 +793,17 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
      * @param finalCallData  Optional calldata for the payment handler.
      * @param toAmount       Amount required by the invoice or vault.
      */
-    function _deliver(IERC20 token, address recipient, bytes memory finalCallData, uint256 toAmount) internal {
+    function _deliver(IERC20 token, address recipient, bytes memory finalCallData, uint256 toAmount)
+        internal
+        returns (bool finalCallSuccess)
+    {
         if (finalCallData.length > 0) {
             TokenUtils.transfer(token, payable(address(executor)), toAmount);
-            executor.executeFinalCall(finalCallData, token, toAmount, payable(recipient));
+            finalCallSuccess = executor.executeFinalCall(finalCallData, token, toAmount, payable(recipient));
         } else {
             TokenUtils.transfer(token, payable(recipient), toAmount);
+            // No final-call executed; set true to indicate no failure occurred.
+            finalCallSuccess = true;
         }
     }
 
@@ -776,7 +828,9 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
         uint256 bridgedAmount
     ) internal {
         TokenUtils.transfer(bridgeToken, payable(address(kiraBridger)), bridgedAmount);
-        kiraBridger.sendToChain(toChainId, toAddress, bridgeTokenOut, refundAddress, extraData);
+        kiraBridger.sendToChain(
+            toChainId, toAddress, bridgeTokenOut, address(bridgeToken), bridgedAmount, refundAddress, extraData
+        );
     }
 
     /**

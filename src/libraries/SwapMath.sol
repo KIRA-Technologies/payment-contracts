@@ -13,6 +13,10 @@ import {TokenUtils, TokenAmount} from "./TokenUtils.sol";
 /// @notice Pure mathematical functions for computing swap outputs based on
 ///         USD price feeds. All functions are stateless and overflow-safe.
 library SwapMath {
+    error SlippageTooHigh();
+    error SellPriceZero();
+    error BuyPriceZero();
+
     /// @notice Compute the amount of buy token that can be purchased with a
     ///         given amount of sell token, based on USD prices and slippage.
     /// @dev Formula:
@@ -34,10 +38,10 @@ library SwapMath {
         PriceData memory buyTokenPrice,
         uint256 sellAmount,
         uint256 maxSlippage
-    ) public view returns (TokenAmount memory) {
-        require(maxSlippage <= 10_000, "SwapMath: slippage > 100%");
-        require(sellTokenPrice.priceUsd > 0, "SwapMath: sell price zero");
-        require(buyTokenPrice.priceUsd > 0, "SwapMath: buy price zero");
+    ) internal view returns (TokenAmount memory) {
+        require(maxSlippage <= 10_000, SlippageTooHigh());
+        require(sellTokenPrice.priceUsd > 0, SellPriceZero());
+        require(buyTokenPrice.priceUsd > 0, BuyPriceZero());
 
         uint256 sellDecimals = TokenUtils.getDecimals(sellTokenPrice.token);
         uint256 buyDecimals = TokenUtils.getDecimals(buyTokenPrice.token);
