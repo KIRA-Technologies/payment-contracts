@@ -303,7 +303,7 @@ abstract contract BaseTest is Test {
             toAddress: RECIPIENT,
             refundAddress: REFUND_ADDR,
             finalCallData: "",
-            expiresAt: 0 // expiresAt == 0 means expired
+            expiresAt: 1 // non-zero and expired
         });
     }
 

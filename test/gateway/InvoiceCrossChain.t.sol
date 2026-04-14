@@ -51,7 +51,7 @@ contract InvoiceCrossChainTest is BaseTest {
 
         vm.prank(RELAYER);
         vm.expectEmit(true, true, false, true);
-        emit IKiraPayGateway.InvoiceProcessed(invoiceHash, vaultAddr, InvoiceState.PROCESSING);
+        emit IKiraPayGateway.InvoiceProcessed(invoiceHash, vaultAddr, InvoiceState.PROCESSING, false);
         gateway.processInvoice(
             invoice,
             bridgeToken,
@@ -109,6 +109,24 @@ contract InvoiceCrossChainTest is BaseTest {
 
         // Bridge adapter received the tokens
         assertGe(bridgeToken.balanceOf(address(mockAdapter)), adapterBalBefore);
+    }
+
+    function test_processInvoice_crossChain_noSwap_wrongPaymentToken_reverts() public {
+        uint256 bridgeAmount = 100e6;
+        Invoice memory invoice = _makeCrossChainInvoice(usdc, bridgeAmount);
+        _depositToInvoice(invoice, weth, 1e18);
+
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.TokenMismatch.selector);
+        gateway.processInvoice(
+            invoice,
+            weth,
+            TokenAmount({token: bridgeToken, amount: bridgeAmount}),
+            _emptyPriceData(),
+            _emptyPriceData(),
+            _noSwapRoute(),
+            ""
+        );
     }
 
     /* ================ processInvoice — cross-chain error cases ================ */

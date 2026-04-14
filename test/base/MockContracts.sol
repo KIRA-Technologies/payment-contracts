@@ -103,12 +103,14 @@ contract MockBridgeAdapter is IKiraBridger {
         uint256 toChainId,
         address toAddress,
         TokenAmount calldata bridgeTokenOut,
+        address inToken,
+        uint256 inAmt,
         address,
         bytes calldata
     ) external payable {
         // Drain ERC20 or ETH from caller (already held by KiraBridger before delegation)
-        if (bridgeTokenIn != address(0)) {
-            IERC20(bridgeTokenIn).transferFrom(msg.sender, address(this), bridgeInAmount);
+        if (inToken != address(0)) {
+            IERC20(inToken).transferFrom(msg.sender, address(this), inAmt);
         }
         emit BridgeSent(toChainId, toAddress, address(bridgeTokenOut.token), bridgeTokenOut.amount);
     }

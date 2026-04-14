@@ -71,7 +71,7 @@ contract InvoiceSameChainTest is BaseTest {
 
         vm.prank(RELAYER);
         vm.expectEmit(true, true, false, true);
-        emit IKiraPayGateway.InvoiceProcessed(invoiceHash, vaultAddr, InvoiceState.COMPLETE);
+        emit IKiraPayGateway.InvoiceProcessed(invoiceHash, vaultAddr, InvoiceState.COMPLETE, true);
         gateway.processInvoice(
             invoice,
             usdc,
@@ -306,6 +306,40 @@ contract InvoiceSameChainTest is BaseTest {
         );
     }
 
+    function test_processInvoice_zeroExpiry_reverts() public {
+        Invoice memory invoice = _makeInvoice(usdc, 100e6);
+        invoice.expiresAt = 0;
+
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.InvalidExpiry.selector);
+        gateway.processInvoice(
+            invoice,
+            usdc,
+            TokenAmount({token: IERC20(address(0)), amount: 0}),
+            _emptyPriceData(),
+            _emptyPriceData(),
+            _noSwapRoute(),
+            ""
+        );
+    }
+
+    function test_processInvoice_zeroRecipient_reverts() public {
+        Invoice memory invoice = _makeInvoice(usdc, 100e6);
+        invoice.recipientAddress = address(0);
+
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.InvalidRecipient.selector);
+        gateway.processInvoice(
+            invoice,
+            usdc,
+            TokenAmount({token: IERC20(address(0)), amount: 0}),
+            _emptyPriceData(),
+            _emptyPriceData(),
+            _noSwapRoute(),
+            ""
+        );
+    }
+
     function test_processInvoice_tokenMismatch_noSwapNoSameToken_reverts() public {
         Invoice memory invoice = _makeInvoice(usdc, 100e6);
         _depositToInvoice(invoice, weth, 1e18);
@@ -355,7 +389,7 @@ contract InvoiceSameChainTest is BaseTest {
 
         vm.prank(RELAYER);
         vm.expectEmit(true, true, false, false);
-        emit IKiraPayGateway.InvoiceFastFinished(invoiceHash, RELAYER);
+        emit IKiraPayGateway.InvoiceFastFinished(invoiceHash, RELAYER, false);
         gateway.fastFinishInvoice(invoice);
 
         // Recipient received payment from relayer
@@ -443,7 +477,7 @@ contract InvoiceSameChainTest is BaseTest {
 
         vm.prank(RELAYER);
         vm.expectEmit(true, true, false, false);
-        emit IKiraPayGateway.InvoiceClaimed(invoiceHash, RELAYER);
+        emit IKiraPayGateway.InvoiceClaimed(invoiceHash, RELAYER, false);
         gateway.claimInvoice(
             invoice, TokenAmount({token: usdc, amount: toAmount}), _emptyPriceData(), _emptyPriceData(), _noSwapRoute()
         );

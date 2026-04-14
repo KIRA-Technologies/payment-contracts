@@ -61,7 +61,7 @@ contract VaultSameChainTest is BaseTest {
             ""
         );
 
-        // Second transfer with a new deposit
+        // Second transfer with a new deposit — must use a distinct relaySalt.
         usdc.mint(vaultAddr, paidAmount);
         uint256 recipientBefore = usdc.balanceOf(RECIPIENT);
         vm.prank(RELAYER);
@@ -70,7 +70,7 @@ contract VaultSameChainTest is BaseTest {
             usdc,
             paidAmount,
             TokenAmount({token: IERC20(address(0)), amount: 0}),
-            bytes32(0),
+            bytes32(uint256(1)),
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
@@ -128,7 +128,7 @@ contract VaultSameChainTest is BaseTest {
             tokenIn: usdc,
             amountIn: paidAmount,
             tokenOut: weth,
-            surplusRecipient: REFUND_ADDR
+            surplusRecipient: RECIPIENT
         });
 
         PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
@@ -248,6 +248,44 @@ contract VaultSameChainTest is BaseTest {
             params,
             usdc,
             0,
+            TokenAmount({token: IERC20(address(0)), amount: 0}),
+            bytes32(0),
+            _emptyPriceData(),
+            _emptyPriceData(),
+            _noSwapRoute(),
+            ""
+        );
+    }
+
+    function test_startVaultTransfer_zeroExpiry_reverts() public {
+        ReusableVaultParams memory params = _makeVaultParams(usdc);
+        params.expiresAt = 0;
+
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.InvalidExpiry.selector);
+        gateway.startVaultTransfer(
+            params,
+            usdc,
+            100e6,
+            TokenAmount({token: IERC20(address(0)), amount: 0}),
+            bytes32(0),
+            _emptyPriceData(),
+            _emptyPriceData(),
+            _noSwapRoute(),
+            ""
+        );
+    }
+
+    function test_startVaultTransfer_zeroRecipient_reverts() public {
+        ReusableVaultParams memory params = _makeVaultParams(usdc);
+        params.toAddress = address(0);
+
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.InvalidRecipient.selector);
+        gateway.startVaultTransfer(
+            params,
+            usdc,
+            100e6,
             TokenAmount({token: IERC20(address(0)), amount: 0}),
             bytes32(0),
             _emptyPriceData(),
@@ -399,7 +437,7 @@ contract VaultSameChainTest is BaseTest {
 
         uint256 paidAmount = 1000e6;
         // fee = paidAmount * 50 / (10_000 + 50) = 1000e6 * 50 / 10050 ≈ 4.975e6
-        uint256 expectedFee = paidAmount * baseFeeBps / (10_000 + baseFeeBps);
+        uint256 expectedFee = (paidAmount * baseFeeBps) / (10_000 + baseFeeBps);
         uint256 expectedNet = paidAmount - expectedFee;
 
         ReusableVaultParams memory params = _makeVaultParams(usdc);
@@ -431,7 +469,7 @@ contract VaultSameChainTest is BaseTest {
         gateway.setFeeConfig(FeeConfig({baseFeeBps: 20, routedFeeBps: routedFeeBps, collector: FEE_COLLECTOR}));
 
         uint256 paidAmount = 3000e6;
-        uint256 expectedFee = paidAmount * routedFeeBps / (10_000 + routedFeeBps);
+        uint256 expectedFee = (paidAmount * routedFeeBps) / (10_000 + routedFeeBps);
         uint256 availableAfterFee = paidAmount - expectedFee;
 
         ReusableVaultParams memory params = _makeVaultParams(weth);
@@ -444,7 +482,7 @@ contract VaultSameChainTest is BaseTest {
             tokenIn: usdc,
             amountIn: availableAfterFee,
             tokenOut: weth,
-            surplusRecipient: REFUND_ADDR
+            surplusRecipient: RECIPIENT
         });
 
         PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
@@ -494,4 +532,3 @@ contract VaultSameChainTest is BaseTest {
         assertEq(usdc.balanceOf(RECIPIENT), recipientBefore + amount);
     }
 }
-
