@@ -3,7 +3,8 @@ pragma solidity ^0.8.28;
 
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 
-import {IKiraPayGateway, InvoiceState, FeeConfig} from "../../src/interfaces/IKiraPayGateway.sol";
+import {IKiraPayGateway, InvoiceState} from "../../src/interfaces/IKiraPayGateway.sol";
+import {FeeConfig} from "../../src/interfaces/IProtocolFeeManager.sol";
 import {Invoice, SwapRoute} from "../../src/libraries/KiraPayTypes.sol";
 import {TokenAmount} from "../../src/libraries/TokenUtils.sol";
 import {PriceData} from "../../src/interfaces/IKiraPayPricer.sol";
@@ -678,7 +679,7 @@ contract InvoiceSameChainTest is BaseTest {
         Invoice memory invoice = _makeInvoice(usdc, toAmount);
         _depositToInvoice(invoice, usdc, totalDeposit);
 
-        uint256 collectorBefore = usdc.balanceOf(FEE_COLLECTOR);
+        uint256 collectorBefore = usdc.balanceOf(address(feeManager));
         uint256 recipientBefore = usdc.balanceOf(RECIPIENT);
 
         vm.prank(RELAYER);
@@ -692,8 +693,8 @@ contract InvoiceSameChainTest is BaseTest {
             ""
         );
 
-        assertEq(usdc.balanceOf(RECIPIENT), recipientBefore + toAmount);
-        assertEq(usdc.balanceOf(FEE_COLLECTOR), collectorBefore + expectedFee);
+        assertEq(usdc.balanceOf(RECIPIENT), recipientBefore + toAmount - expectedFee);
+        assertEq(usdc.balanceOf(address(feeManager)), collectorBefore + expectedFee);
     }
 
     function test_processInvoice_sameChain_withSwap_withRoutedFee() public {
@@ -728,7 +729,7 @@ contract InvoiceSameChainTest is BaseTest {
 
     function _setFeeConfig(uint16 baseBps, uint16 routedBps) internal {
         vm.prank(OWNER);
-        gateway.setFeeConfig(FeeConfig({baseFeeBps: baseBps, routedFeeBps: routedBps, collector: FEE_COLLECTOR}));
+        feeManager.setFeeConfig(FeeConfig({baseFeeBps: baseBps, routedFeeBps: routedBps, collector: FEE_COLLECTOR}));
     }
 }
 

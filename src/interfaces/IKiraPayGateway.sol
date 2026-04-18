@@ -5,6 +5,7 @@ import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 import {IKiraBridger} from "./IKiraBridger.sol";
 import {IKiraInvoiceFactory} from "./IKiraInvoiceFactory.sol";
 import {IKiraPayPricer, PriceData} from "./IKiraPayPricer.sol";
+import {IProtocolFeeManager} from "./IProtocolFeeManager.sol";
 import {IKiraReusableVaultFactory} from "./IKiraReusableVaultFactory.sol";
 import {IKiraSwapExecutor} from "./IKiraSwapExecutor.sol";
 import "../libraries/KiraPayTypes.sol";
@@ -16,22 +17,6 @@ enum InvoiceState {
     UNSEEN,
     PROCESSING,
     COMPLETE
-}
-
-/**
- * @notice Protocol fee configuration.
- * @dev Exactly one fee tier applies per payment — tiers are mutually exclusive, not additive.
- *      baseFeeBps   : same-chain, no swap (direct token delivery).
- *      routedFeeBps : any payment requiring a swap, a bridge, or both.
- *      collector    : address that receives all protocol fees.
- * Fee math:
- *   Invoice (payer pays)   — fee-exclusive: fee = netAmountIn * bps / 10_000.
- *   Vault   (merchant pays) — fee-inclusive: fee = gross * bps / (10_000 + bps).
- */
-struct FeeConfig {
-    uint16 baseFeeBps;
-    uint16 routedFeeBps;
-    address collector;
 }
 
 /**
@@ -58,7 +43,6 @@ interface IKiraPayGateway {
     error ZeroAmount();
     error InvalidExpiry();
     error NotRelayer();
-    error FeeTooHigh();
     error ContractPaused();
     error InvoiceExpired();
     error InvoiceNotExpired();
@@ -100,9 +84,6 @@ interface IKiraPayGateway {
     event VaultTransferFastFinished(address indexed landingAddr, address indexed relayer, bool finalCallSuccess);
     event VaultTransferClaimed(address indexed landingAddr, address indexed relayer, bool finalCallSuccess);
     event VaultRefunded(address indexed vaultAddr, address indexed refundAddress);
-
-    event FeeConfigUpdated(FeeConfig config);
-    event ProtocolFeeCollected(address indexed token, uint256 amount);
 
     event RelayerSet(address indexed relayer, bool allowed);
     event GuardianSet(address indexed oldGuardian, address indexed newGuardian);
@@ -148,11 +129,7 @@ interface IKiraPayGateway {
      */
     function defaultSlippageBps() external view returns (uint256);
 
-    /**
-     * @notice Current protocol fee configuration.
-     * @return The FeeConfig struct with baseFeeBps, routedFeeBps, and collector.
-     */
-    function feeConfig() external view returns (FeeConfig memory);
+    function protocolFeeManager() external view returns (IProtocolFeeManager);
 
     /**
      * @notice Whether the gateway is paused.
@@ -226,14 +203,6 @@ interface IKiraPayGateway {
     function isVaultExpired(ReusableVaultParams calldata params) external view returns (bool);
 
     /* ================ Admin ================ */
-
-    /**
-     * @notice Sets the protocol fee configuration.
-     * @dev Max 10% (1000 bps) per tier. Set collector to address(0) to disable fees entirely.
-     * @dev Set collector to address(0) to disable fees entirely.
-     * @param config The new fee configuration.
-     */
-    function setFeeConfig(FeeConfig calldata config) external;
 
     /**
      * @notice Sets the pricer contract.
@@ -354,10 +323,10 @@ interface IKiraPayGateway {
      * @param paymentTokenPrice  Signed price for paymentToken.
      * @param secondTokenPrice   Signed price for swapRoute.tokenOut (must match that token).
      * @param swapRoute          Swap from paymentToken → bridgeTokenIn (or toToken for same-chain); set `tokenOut` accordingly.
-     *                           When fees are active, swapRoute.amountIn must equal paidAmount minus the protocol fee:
-     *                           fee = paidAmount * effectiveBps / (10_000 + effectiveBps), where effectiveBps is
+     *                           When fees are active, swapRoute.amountIn remains the full paidAmount.
+     *                           Fee is deducted on destination settlement from the gross destination amount:
+     *                           fee = grossAmount * effectiveBps / 10_000, where effectiveBps is
      *                           routedFeeBps for any path involving a swap or bridge, baseFeeBps otherwise.
-     *                           Call feeConfig() to read the current values before encoding swap calldata.
      * @param bridgeExtraData    Bridge-specific parameters forwarded to KiraBridger.
      */
     function startVaultTransfer(

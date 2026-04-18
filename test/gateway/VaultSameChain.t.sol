@@ -3,7 +3,8 @@ pragma solidity ^0.8.28;
 
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 
-import {IKiraPayGateway, FeeConfig} from "../../src/interfaces/IKiraPayGateway.sol";
+import {IKiraPayGateway} from "../../src/interfaces/IKiraPayGateway.sol";
+import {FeeConfig} from "../../src/interfaces/IProtocolFeeManager.sol";
 import {ReusableVaultParams, SwapRoute} from "../../src/libraries/KiraPayTypes.sol";
 import {TokenAmount} from "../../src/libraries/TokenUtils.sol";
 import {PriceData} from "../../src/interfaces/IKiraPayPricer.sol";
@@ -433,18 +434,18 @@ contract VaultSameChainTest is BaseTest {
     function test_startVaultTransfer_sameChain_noSwap_baseFee() public {
         uint16 baseFeeBps = 50; // 0.5%
         vm.prank(OWNER);
-        gateway.setFeeConfig(FeeConfig({baseFeeBps: baseFeeBps, routedFeeBps: 100, collector: FEE_COLLECTOR}));
+        feeManager.setFeeConfig(FeeConfig({baseFeeBps: baseFeeBps, routedFeeBps: 100, collector: FEE_COLLECTOR}));
 
         uint256 paidAmount = 1000e6;
-        // fee = paidAmount * 50 / (10_000 + 50) = 1000e6 * 50 / 10050 ≈ 4.975e6
-        uint256 expectedFee = (paidAmount * baseFeeBps) / (10_000 + baseFeeBps);
+        // fee = paidAmount * 50 / 10_000
+        uint256 expectedFee = (paidAmount * baseFeeBps) / 10_000;
         uint256 expectedNet = paidAmount - expectedFee;
 
         ReusableVaultParams memory params = _makeVaultParams(usdc);
         _depositToVault(params, usdc, paidAmount);
 
         uint256 recipientBefore = usdc.balanceOf(RECIPIENT);
-        uint256 collectorBefore = usdc.balanceOf(FEE_COLLECTOR);
+        uint256 collectorBefore = usdc.balanceOf(address(feeManager));
 
         vm.prank(RELAYER);
         gateway.startVaultTransfer(
@@ -460,17 +461,17 @@ contract VaultSameChainTest is BaseTest {
         );
 
         assertEq(usdc.balanceOf(RECIPIENT), recipientBefore + expectedNet);
-        assertEq(usdc.balanceOf(FEE_COLLECTOR), collectorBefore + expectedFee);
+        assertEq(usdc.balanceOf(address(feeManager)), collectorBefore + expectedFee);
     }
 
     function test_startVaultTransfer_sameChain_withSwap_routedFee() public {
         uint16 routedFeeBps = 100; // 1%
         vm.prank(OWNER);
-        gateway.setFeeConfig(FeeConfig({baseFeeBps: 20, routedFeeBps: routedFeeBps, collector: FEE_COLLECTOR}));
+        feeManager.setFeeConfig(FeeConfig({baseFeeBps: 20, routedFeeBps: routedFeeBps, collector: FEE_COLLECTOR}));
 
         uint256 paidAmount = 3000e6;
-        uint256 expectedFee = (paidAmount * routedFeeBps) / (10_000 + routedFeeBps);
-        uint256 availableAfterFee = paidAmount - expectedFee;
+        uint256 swapOut = 1e18;
+        uint256 expectedFee = (swapOut * routedFeeBps) / 10_000;
 
         ReusableVaultParams memory params = _makeVaultParams(weth);
         _depositToVault(params, usdc, paidAmount);
@@ -478,9 +479,9 @@ contract VaultSameChainTest is BaseTest {
         // amountIn for swap must equal availableAfterFee
         SwapRoute memory route = SwapRoute({
             router: address(mockRouter),
-            data: abi.encodeCall(MockSwapRouter.swap, (address(usdc), availableAfterFee, address(weth), 1e18)),
+            data: abi.encodeCall(MockSwapRouter.swap, (address(usdc), paidAmount, address(weth), swapOut)),
             tokenIn: usdc,
-            amountIn: availableAfterFee,
+            amountIn: paidAmount,
             tokenOut: weth,
             surplusRecipient: RECIPIENT
         });
@@ -488,7 +489,7 @@ contract VaultSameChainTest is BaseTest {
         PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
         PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
 
-        uint256 collectorBefore = usdc.balanceOf(FEE_COLLECTOR);
+        uint256 collectorBefore = weth.balanceOf(address(feeManager));
 
         vm.prank(RELAYER);
         gateway.startVaultTransfer(
@@ -503,7 +504,7 @@ contract VaultSameChainTest is BaseTest {
             ""
         );
 
-        assertEq(usdc.balanceOf(FEE_COLLECTOR), collectorBefore + expectedFee);
+        assertEq(weth.balanceOf(address(feeManager)), collectorBefore + expectedFee);
     }
 
     /* ================ Fuzz ================ */

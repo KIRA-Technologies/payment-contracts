@@ -12,11 +12,13 @@ import {KiraPayPricer} from "../../src/core/KiraPayPricer.sol";
 import {KiraInvoiceFactory} from "../../src/core/KiraInvoiceFactory.sol";
 import {KiraReusableVaultFactory} from "../../src/core/KiraReusableVaultFactory.sol";
 import {KiraBridger} from "../../src/core/KiraBridger.sol";
+import {ProtocolFeeManager} from "../../src/core/ProtocolFeeManager.sol";
 import {KiraInvoice} from "../../src/core/KiraInvoice.sol";
 import {KiraReusableVault} from "../../src/core/KiraReusableVault.sol";
 import {KiraBridgeLanding} from "../../src/core/KiraBridgeLanding.sol";
 
-import {IKiraPayGateway, InvoiceState, FeeConfig} from "../../src/interfaces/IKiraPayGateway.sol";
+import {IKiraPayGateway, InvoiceState} from "../../src/interfaces/IKiraPayGateway.sol";
+import {IProtocolFeeManager, FeeConfig} from "../../src/interfaces/IProtocolFeeManager.sol";
 import {IKiraSwapExecutor} from "../../src/interfaces/IKiraSwapExecutor.sol";
 import {IKiraPayPricer, PriceData} from "../../src/interfaces/IKiraPayPricer.sol";
 import {IKiraBridger} from "../../src/interfaces/IKiraBridger.sol";
@@ -67,6 +69,7 @@ abstract contract BaseTest is Test {
     KiraInvoiceFactory internal invoiceFactory;
     KiraReusableVaultFactory internal vaultFactory;
     KiraBridger internal kiraBridger;
+    ProtocolFeeManager internal feeManager;
 
     /* ================ Mocks ================ */
 
@@ -94,23 +97,25 @@ abstract contract BaseTest is Test {
         // before deployment to satisfy circular dependency.
         //
         // Deploy order:
-        //   nonce+0: pricer
-        //   nonce+1: executor
-        //   nonce+2: kiraBridger
-        //   nonce+3: invoiceFactory
-        //   nonce+4: vaultFactory
-        //   nonce+5: gateway
+        //   nonce+0: feeManager
+        //   nonce+1: pricer
+        //   nonce+2: executor
+        //   nonce+3: kiraBridger
+        //   nonce+4: invoiceFactory
+        //   nonce+5: vaultFactory
+        //   nonce+6: gateway
         // -------------------------------------------------------
         uint256 deployerNonce = vm.getNonce(address(this));
-        address predictedGateway = vm.computeCreateAddress(address(this), deployerNonce + 5);
+        feeManager = new ProtocolFeeManager(OWNER);
+        address predictedGateway = vm.computeCreateAddress(address(this), deployerNonce + 6);
 
         pricer = new KiraPayPricer(SIGNER_ADDR, MAX_PRICE_AGE);
-        executor = new KiraSwapExecutor(predictedGateway, OWNER);
+        executor = new KiraSwapExecutor(predictedGateway, IProtocolFeeManager(address(feeManager)), OWNER);
         kiraBridger = new KiraBridger(predictedGateway, OWNER);
         invoiceFactory = new KiraInvoiceFactory(predictedGateway);
         vaultFactory = new KiraReusableVaultFactory(predictedGateway);
         gateway = new KiraPayGateway(
-            OWNER, executor, pricer, invoiceFactory, vaultFactory, kiraBridger, DEFAULT_SLIPPAGE_BPS
+            OWNER, executor, pricer, invoiceFactory, vaultFactory, kiraBridger, feeManager, DEFAULT_SLIPPAGE_BPS
         );
         assertEq(address(gateway), predictedGateway, "Gateway address prediction mismatch");
 

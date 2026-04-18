@@ -5,6 +5,7 @@ import {Test} from "forge-std/Test.sol";
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 
 import {KiraSwapExecutor} from "../../src/core/KiraSwapExecutor.sol";
+import {IProtocolFeeManager} from "../../src/interfaces/IProtocolFeeManager.sol";
 import {IKiraSwapExecutor} from "../../src/interfaces/IKiraSwapExecutor.sol";
 import {SwapRoute} from "../../src/libraries/KiraPayTypes.sol";
 
@@ -31,7 +32,7 @@ contract KiraSwapExecutorTest is Test {
     function setUp() public {
         gateway = address(this); // Test contract acts as gateway
 
-        executor = new KiraSwapExecutor(gateway, owner);
+        executor = new KiraSwapExecutor(gateway, IProtocolFeeManager(address(0)), owner);
         tokenIn = new MockERC20("Token In", "IN", 18);
         tokenOut = new MockERC20("Token Out", "OUT", 6);
         router = new MockSwapRouter();
@@ -50,7 +51,7 @@ contract KiraSwapExecutorTest is Test {
 
     function test_constructor_zeroGateway_reverts() public {
         vm.expectRevert(IKiraSwapExecutor.ZeroGateway.selector);
-        new KiraSwapExecutor(address(0), owner);
+        new KiraSwapExecutor(address(0), IProtocolFeeManager(address(0)), owner);
     }
 
     /* ================ Router whitelist ================ */
@@ -133,7 +134,7 @@ contract KiraSwapExecutorTest is Test {
 
         vm.prank(makeAddr("hacker"));
         vm.expectRevert(IKiraSwapExecutor.NotGateway.selector);
-        executor.swapAndTransfer(route, 3000e6, recipient, "", true);
+        executor.swapAndTransfer(route, 3000e6, recipient, "", true, false);
     }
 
     function test_swapAndTransfer_routerNotApproved_reverts() public {
@@ -141,7 +142,7 @@ contract KiraSwapExecutorTest is Test {
         tokenIn.mint(address(executor), 100e18);
 
         vm.expectRevert(IKiraSwapExecutor.RouterNotApproved.selector);
-        executor.swapAndTransfer(route, 3000e6, recipient, "", true);
+        executor.swapAndTransfer(route, 3000e6, recipient, "", true, false);
     }
 
     /* ================ swapAndTransfer — invoice (isInvoice=true) ================ */
@@ -154,7 +155,7 @@ contract KiraSwapExecutorTest is Test {
 
         SwapRoute memory route = _makeRoute(amountIn, amountOut);
 
-        (uint256 processed,) = executor.swapAndTransfer(route, amountOut, recipient, "", true);
+        (uint256 processed,) = executor.swapAndTransfer(route, amountOut, recipient, "", true, false);
 
         // For invoice: transfers exactly minSwapAmountOut to recipient
         assertEq(processed, amountOut);
@@ -184,7 +185,7 @@ contract KiraSwapExecutorTest is Test {
         });
 
         tokenIn.mint(address(executor), amountIn);
-        executor.swapAndTransfer(route, minOut, recipient, "", true);
+        executor.swapAndTransfer(route, minOut, recipient, "", true, false);
 
         // Recipient gets minOut, surplus goes to surplusRecipient
         assertEq(tokenOut.balanceOf(recipient), minOut);
@@ -204,7 +205,7 @@ contract KiraSwapExecutorTest is Test {
         bytes memory finalCallData = abi.encode(address(handler), handlerCalldata);
 
         SwapRoute memory route = _makeRoute(amountIn, amountOut);
-        executor.swapAndTransfer(route, amountOut, recipient, finalCallData, true);
+        executor.swapAndTransfer(route, amountOut, recipient, finalCallData, true, false);
 
         // Handler should have received the tokens
         assertEq(tokenOut.balanceOf(address(handler)), amountOut);
@@ -220,7 +221,7 @@ contract KiraSwapExecutorTest is Test {
 
         // Require more than router will give
         vm.expectRevert(IKiraSwapExecutor.InsufficientOutput.selector);
-        executor.swapAndTransfer(route, amountOut + 1, recipient, "", true);
+        executor.swapAndTransfer(route, amountOut + 1, recipient, "", true, false);
     }
 
     /* ================ swapAndTransfer — vault (isInvoice=false) ================ */
@@ -238,12 +239,12 @@ contract KiraSwapExecutorTest is Test {
             tokenIn: tokenIn,
             amountIn: amountIn,
             tokenOut: tokenOut,
-            surplusRecipient: vaultRecipient
+            surplusRecipient: vaultRecipient // used on cross-chain / invoice branches;
         });
 
-        (uint256 processed,) = executor.swapAndTransfer(route, amountOut, recipient, "", false);
+        // Same-chain vault with no final call: executor sends full tokenOut balance to `recipient`
+        (uint256 processed,) = executor.swapAndTransfer(route, amountOut, vaultRecipient, "", false, false);
 
-        // Vault: full balance goes to surplusRecipient when no final call.
         assertEq(processed, amountOut);
         assertEq(tokenOut.balanceOf(vaultRecipient), amountOut);
     }
@@ -270,7 +271,7 @@ contract KiraSwapExecutorTest is Test {
 
         tokenIn.mint(address(executor), amountIn);
         // Vault cross-chain path: gateway receives minSwapAmountOut for bridging, toAddress receives the surplus.
-        (uint256 processed,) = executor.swapAndTransfer(route, minOut, gateway, "", false);
+        (uint256 processed,) = executor.swapAndTransfer(route, minOut, gateway, "", false, false);
 
         assertEq(processed, minOut);
         assertEq(tokenOut.balanceOf(gateway), minOut); // gateway gets exactly what it needs to bridge

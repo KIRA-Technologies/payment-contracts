@@ -4,6 +4,7 @@ pragma solidity ^0.8.28;
 import {Ownable} from "openzeppelin-contracts/contracts/access/Ownable.sol";
 import {SafeERC20} from "openzeppelin-contracts/contracts/token/ERC20/utils/SafeERC20.sol";
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
+import {IProtocolFeeManager} from "../interfaces/IProtocolFeeManager.sol";
 import {IKiraSwapExecutor} from "../interfaces/IKiraSwapExecutor.sol";
 import {SwapRoute} from "../libraries/KiraPayTypes.sol";
 import {TokenUtils, TokenAmount} from "../libraries/TokenUtils.sol";
@@ -29,6 +30,7 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
 
     /// Payment handlers that executeFinalCall() is permitted to call.
     mapping(address => bool) public approvedHandlers;
+    IProtocolFeeManager public immutable protocolFeeManager;
 
     /* ================ Constructor ================ */
 
@@ -36,9 +38,10 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
      * @param _gateway  KiraPayGateway address. Immutable after deployment.
      * @param _owner    Owner address for router whitelist management.
      */
-    constructor(address _gateway, address _owner) Ownable(_owner) {
+    constructor(address _gateway, IProtocolFeeManager _protocolFeeManager, address _owner) Ownable(_owner) {
         require(_gateway != address(0), ZeroGateway());
         GATEWAY = _gateway;
+        protocolFeeManager = _protocolFeeManager;
     }
 
     /* ================ Modifiers ================ */
@@ -84,7 +87,8 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
         uint256 minSwapAmountOut,
         address recipient,
         bytes calldata finalCallData,
-        bool isInvoice
+        bool isInvoice,
+        bool collectFee
     ) external onlyGateway returns (uint256 amountToProcess, bool finalCallSuccess) {
         require(approvedRouters[route.router], RouterNotApproved());
 
@@ -108,6 +112,11 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
             //------ INVOICE PAYMENT ------//
 
             amountToProcess = minSwapAmountOut;
+            uint256 feeCollected;
+            if (collectFee) {
+                feeCollected = _collectFeeFromExecutor(route.tokenOut, amountToProcess);
+                amountToProcess -= feeCollected;
+            }
 
             if (finalCallData.length > 0) {
                 // Same chain payment, with swap, with final call
@@ -133,8 +142,10 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
             //------ REUSABLE VAULT PAYMENT ------//
 
             amountToProcess = balanceAfter;
+            if (collectFee) {
+                amountToProcess -= _collectFeeFromExecutor(route.tokenOut, amountToProcess);
+            }
 
-            /// @dev Validation of route.surplusRecipient == params.toAddress is done by the Gateway.
             if (finalCallData.length > 0) {
                 // Same chain payment, with swap, with final call
                 finalCallSuccess = _executeFinalCall(finalCallData, route.tokenOut, amountToProcess, payable(recipient));
@@ -143,13 +154,15 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
                 // send surplus directly to the surplus recipient.
                 amountToProcess = minSwapAmountOut;
                 TokenUtils.transfer(route.tokenOut, payable(GATEWAY), amountToProcess);
+
+                /// @dev Validation of route.surplusRecipient == params.toAddress is done by the Gateway.
                 TokenUtils.transferBalance({token: route.tokenOut, recipient: payable(route.surplusRecipient)});
 
                 // No final-call executed; set true to indicate no failure occurred.
                 finalCallSuccess = true;
             } else {
                 // Same chain payment, with swap, no final call: full balance to vault recipient.
-                TokenUtils.transferBalance({token: route.tokenOut, recipient: payable(route.surplusRecipient)});
+                TokenUtils.transferBalance({token: route.tokenOut, recipient: payable(recipient)});
 
                 // No final-call executed; set true to indicate no failure occurred.
                 finalCallSuccess = true;
@@ -184,6 +197,14 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
         }
         // Send any funds left in the executor to the refund address.
         TokenUtils.transferBalance({token: token, recipient: refundAddr});
+    }
+
+    /// @notice Collects the protocol fee from the executor.
+    function _collectFeeFromExecutor(IERC20 token, uint256 baseAmount) internal returns (uint256 fee) {
+        if (address(protocolFeeManager) == address(0)) return 0;
+        fee = protocolFeeManager.computeFee(baseAmount, true);
+        if (fee == 0) return 0;
+        TokenUtils.transfer(token, payable(address(protocolFeeManager)), fee);
     }
 
     /// @notice Accept native token (ETH) deposits.

@@ -2,6 +2,7 @@
 pragma solidity ^0.8.28;
 
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
+import {IProtocolFeeManager} from "./IProtocolFeeManager.sol";
 import {SwapRoute} from "../libraries/KiraPayTypes.sol";
 
 /**
@@ -51,6 +52,8 @@ interface IKiraSwapExecutor {
 
     /// Payment handlers that executeFinalCall() is permitted to call.
     function approvedHandlers(address handler) external view returns (bool);
+
+    function protocolFeeManager() external view returns (IProtocolFeeManager);
 
     /* ================ Admin — whitelist ================ */
 
@@ -109,7 +112,8 @@ interface IKiraSwapExecutor {
         uint256 minSwapAmountOut,
         address recipient,
         bytes calldata finalCallData,
-        bool isInvoice
+        bool isInvoice,
+        bool collectFee
     ) external returns (uint256 amountToProcess, bool finalCallSuccess);
 
     /**

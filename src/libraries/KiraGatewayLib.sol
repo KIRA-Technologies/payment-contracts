@@ -4,7 +4,7 @@ pragma solidity ^0.8.28;
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 
 import {IKiraBridger} from "../interfaces/IKiraBridger.sol";
-import {FeeConfig, IKiraPayGateway} from "../interfaces/IKiraPayGateway.sol";
+import {IKiraPayGateway} from "../interfaces/IKiraPayGateway.sol";
 import {IKiraPayPricer, PriceData} from "../interfaces/IKiraPayPricer.sol";
 import {IKiraSwapExecutor} from "../interfaces/IKiraSwapExecutor.sol";
 import {SwapRoute} from "./KiraPayTypes.sol";
@@ -19,15 +19,6 @@ library KiraGatewayLib {
         IKiraPayPricer pricer;
         IKiraBridger kiraBridger;
         uint256 defaultSlippageBps;
-    }
-
-    /**
-     * @notice Transfers `amount` of `token` to the fee collector and emits ProtocolFeeCollected.
-     * @dev Caller must ensure `fc.collector != address(0)` before calling.
-     */
-    function collectFee(FeeConfig memory fc, IERC20 token, uint256 amount) internal {
-        TokenUtils.transfer(token, payable(fc.collector), amount);
-        emit IKiraPayGateway.ProtocolFeeCollected(address(token), amount);
     }
 
     /**
@@ -131,7 +122,8 @@ library KiraGatewayLib {
         address recipient,
         uint256 minSwapAmountOut,
         bytes memory finalCallData,
-        bool isInvoice
+        bool isInvoice,
+        bool collectFee
     ) public returns (uint256 amountProcessed, bool finalCallSuccess) {
         require(cfg.pricer.validatePrice(sellPrice), IKiraPayGateway.InvalidPrice());
         require(cfg.pricer.validatePrice(buyPrice), IKiraPayGateway.InvalidPrice());
@@ -150,6 +142,6 @@ library KiraGatewayLib {
         // Transfer the amountIn of the swap route to the executor.
         TokenUtils.transfer(route.tokenIn, payable(address(cfg.executor)), route.amountIn);
         (amountProcessed, finalCallSuccess) =
-            cfg.executor.swapAndTransfer(route, minSwapAmountOut, recipient, finalCallData, isInvoice);
+            cfg.executor.swapAndTransfer(route, minSwapAmountOut, recipient, finalCallData, isInvoice, collectFee);
     }
 }

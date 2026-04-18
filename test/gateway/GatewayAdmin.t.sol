@@ -3,8 +3,9 @@ pragma solidity ^0.8.28;
 
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 
-import {IKiraPayGateway, FeeConfig} from "../../src/interfaces/IKiraPayGateway.sol";
+import {IKiraPayGateway} from "../../src/interfaces/IKiraPayGateway.sol";
 import {IKiraPayPricer} from "../../src/interfaces/IKiraPayPricer.sol";
+import {FeeConfig, IProtocolFeeManager} from "../../src/interfaces/IProtocolFeeManager.sol";
 import {Invoice, ReusableVaultParams} from "../../src/libraries/KiraPayTypes.sol";
 import {TokenAmount} from "../../src/libraries/TokenUtils.sol";
 
@@ -269,10 +270,10 @@ contract GatewayAdminTest is BaseTest {
 
         vm.prank(OWNER);
         vm.expectEmit(false, false, false, true);
-        emit IKiraPayGateway.FeeConfigUpdated(config);
-        gateway.setFeeConfig(config);
+        emit IProtocolFeeManager.FeeConfigUpdated(config);
+        feeManager.setFeeConfig(config);
 
-        FeeConfig memory stored = gateway.feeConfig();
+        FeeConfig memory stored = feeManager.feeConfig();
         assertEq(stored.baseFeeBps, 30);
         assertEq(stored.routedFeeBps, 50);
         assertEq(stored.collector, FEE_COLLECTOR);
@@ -281,40 +282,75 @@ contract GatewayAdminTest is BaseTest {
     function test_setFeeConfig_maxBps() public {
         FeeConfig memory config = FeeConfig({baseFeeBps: 1000, routedFeeBps: 1000, collector: FEE_COLLECTOR});
         vm.prank(OWNER);
-        gateway.setFeeConfig(config);
-        assertEq(gateway.feeConfig().baseFeeBps, 1000);
+        feeManager.setFeeConfig(config);
+        assertEq(feeManager.feeConfig().baseFeeBps, 1000);
     }
 
     function test_setFeeConfig_baseFeeTooHigh_reverts() public {
         FeeConfig memory config = FeeConfig({baseFeeBps: 1001, routedFeeBps: 50, collector: FEE_COLLECTOR});
         vm.prank(OWNER);
-        vm.expectRevert(IKiraPayGateway.FeeTooHigh.selector);
-        gateway.setFeeConfig(config);
+        vm.expectRevert(IProtocolFeeManager.FeeTooHigh.selector);
+        feeManager.setFeeConfig(config);
     }
 
     function test_setFeeConfig_routedFeeTooHigh_reverts() public {
         FeeConfig memory config = FeeConfig({baseFeeBps: 30, routedFeeBps: 1001, collector: FEE_COLLECTOR});
         vm.prank(OWNER);
-        vm.expectRevert(IKiraPayGateway.FeeTooHigh.selector);
-        gateway.setFeeConfig(config);
+        vm.expectRevert(IProtocolFeeManager.FeeTooHigh.selector);
+        feeManager.setFeeConfig(config);
     }
 
     function test_setFeeConfig_zeroCollector_clearsCollector() public {
         // First enable fees with a real collector.
         vm.prank(OWNER);
-        gateway.setFeeConfig(FeeConfig({baseFeeBps: 30, routedFeeBps: 50, collector: FEE_COLLECTOR}));
-        assertEq(gateway.feeConfig().collector, FEE_COLLECTOR);
+        feeManager.setFeeConfig(FeeConfig({baseFeeBps: 30, routedFeeBps: 50, collector: FEE_COLLECTOR}));
+        assertEq(feeManager.feeConfig().collector, FEE_COLLECTOR);
 
         // Setting collector to address(0) is now allowed — it disables fee collection entirely.
         vm.prank(OWNER);
-        gateway.setFeeConfig(FeeConfig({baseFeeBps: 0, routedFeeBps: 0, collector: address(0)}));
-        assertEq(gateway.feeConfig().collector, address(0));
+        feeManager.setFeeConfig(FeeConfig({baseFeeBps: 0, routedFeeBps: 0, collector: address(0)}));
+        assertEq(feeManager.feeConfig().collector, address(0));
     }
 
     function test_setFeeConfig_onlyOwner_reverts() public {
         FeeConfig memory config = FeeConfig({baseFeeBps: 10, routedFeeBps: 20, collector: FEE_COLLECTOR});
         vm.expectRevert();
-        gateway.setFeeConfig(config);
+        feeManager.setFeeConfig(config);
+    }
+
+    function test_collectFees_sweepsAccruedBalance() public {
+        vm.prank(OWNER);
+        feeManager.setFeeConfig(FeeConfig({baseFeeBps: 30, routedFeeBps: 50, collector: FEE_COLLECTOR}));
+
+        usdc.mint(address(feeManager), 100e6);
+        weth.mint(address(feeManager), 2e18);
+
+        IERC20[] memory tokens = new IERC20[](2);
+        tokens[0] = usdc;
+        tokens[1] = weth;
+
+        uint256 usdcBefore = usdc.balanceOf(FEE_COLLECTOR);
+        uint256 wethBefore = weth.balanceOf(FEE_COLLECTOR);
+
+        vm.prank(FEE_COLLECTOR);
+        feeManager.collectFees(tokens);
+
+        assertEq(usdc.balanceOf(FEE_COLLECTOR), usdcBefore + 100e6);
+        assertEq(weth.balanceOf(FEE_COLLECTOR), wethBefore + 2e18);
+        assertEq(usdc.balanceOf(address(feeManager)), 0);
+        assertEq(weth.balanceOf(address(feeManager)), 0);
+    }
+
+    function test_collectFees_onlyCollector_reverts() public {
+        vm.prank(OWNER);
+        feeManager.setFeeConfig(FeeConfig({baseFeeBps: 30, routedFeeBps: 50, collector: FEE_COLLECTOR}));
+
+        IERC20[] memory tokens = new IERC20[](1);
+        tokens[0] = usdc;
+
+        vm.prank(RELAYER);
+        vm.expectRevert(IProtocolFeeManager.NotCollector.selector);
+        feeManager.collectFees(tokens);
     }
 
     /* ================ onlyRelayer gate ================ */
