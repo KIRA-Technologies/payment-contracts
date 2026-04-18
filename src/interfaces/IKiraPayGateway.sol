@@ -29,7 +29,7 @@ enum InvoiceState {
  *
  * Handles both same-chain and cross-chain payments.
  * Cross-chain transfers use a bridge-and-claim pattern with optional fast-finish:
- *   source chain  →  processInvoice / startVaultTransfer  →  bridge
+ *   source chain  →  processInvoice / processVaultTransfer  →  bridge
  *   dest chain    →  fastFinish* (optional)  →  claim*  →  delivery
  *
  * @dev finalCallData encoding: abi.encode(address handlerTo, bytes handlerExtradata).
@@ -80,7 +80,7 @@ interface IKiraPayGateway {
     event InvoiceClaimed(bytes32 indexed invoiceHash, address indexed relayer, bool finalCallSuccess);
     event InvoiceRefunded(bytes32 indexed invoiceHash, address indexed refundAddress);
 
-    event VaultTransferStarted(address indexed vaultAddr, address indexed landingAddr, bytes32 indexed relaySalt);
+    event VaultTransferProcessed(address indexed vaultAddr, address indexed landingAddr, bytes32 indexed relaySalt);
     event VaultTransferFastFinished(address indexed landingAddr, address indexed relayer, bool finalCallSuccess);
     event VaultTransferClaimed(address indexed landingAddr, address indexed relayer, bool finalCallSuccess);
     event VaultRefunded(address indexed vaultAddr, address indexed refundAddress);
@@ -329,7 +329,7 @@ interface IKiraPayGateway {
      *                           routedFeeBps for any path involving a swap or bridge, baseFeeBps otherwise.
      * @param bridgeExtraData    Bridge-specific parameters forwarded to KiraBridger.
      */
-    function startVaultTransfer(
+    function processVaultTransfer(
         ReusableVaultParams calldata params,
         IERC20 paymentToken,
         uint256 paidAmount,

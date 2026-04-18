@@ -367,7 +367,7 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
     /* ================ Vault flow ================ */
 
     /// @inheritdoc IKiraPayGateway
-    function startVaultTransfer(
+    function processVaultTransfer(
         ReusableVaultParams calldata params,
         IERC20 paymentToken,
         uint256 paidAmount,
@@ -399,14 +399,14 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
         bool finalCallSuccess;
 
         if (params.toChainId == block.chainid) {
-            finalCallSuccess = _startVaultTransferSameChain(
+            finalCallSuccess = _processVaultTransferSameChain(
                 params, paymentToken, landingAddr, paymentTokenPrice, secondTokenPrice, swapRoute, availableAmount
             );
         } else {
             //------ CROSS-CHAIN PAYMENT --//
 
             uint256 paymentTokenConsumed;
-            (paymentTokenConsumed, finalCallSuccess) = _startVaultTransferCrossChain(
+            (paymentTokenConsumed, finalCallSuccess) = _processVaultTransferCrossChain(
                 params,
                 paymentToken,
                 bridgeTokenOut,
@@ -424,7 +424,7 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
             }
         }
 
-        emit VaultTransferStarted(vaultAddr, landingAddr, relaySalt);
+        emit VaultTransferProcessed(vaultAddr, landingAddr, relaySalt);
     }
 
     /// @inheritdoc IKiraPayGateway
@@ -678,7 +678,7 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
     }
 
     /// @notice Processes the vault transfer same chain.
-    function _startVaultTransferSameChain(
+    function _processVaultTransferSameChain(
         ReusableVaultParams calldata params,
         IERC20 paymentToken,
         address landingAddr,
@@ -730,7 +730,7 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
     }
 
     /// @notice Processes the vault transfer cross chain.
-    function _startVaultTransferCrossChain(
+    function _processVaultTransferCrossChain(
         ReusableVaultParams calldata params,
         IERC20 paymentToken,
         TokenAmount calldata bridgeTokenOut,

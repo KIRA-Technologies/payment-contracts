@@ -235,7 +235,7 @@ contract GatewayAdminTest is BaseTest {
         assertGt(usdc.balanceOf(REFUND_ADDR), refundBefore);
     }
 
-    function test_paused_startVaultTransfer_reverts() public {
+    function test_paused_processVaultTransfer_reverts() public {
         vm.prank(OWNER);
         gateway.pause();
 
@@ -243,7 +243,7 @@ contract GatewayAdminTest is BaseTest {
         TokenAmount memory emptyTA = TokenAmount({token: IERC20(address(0)), amount: 0});
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.ContractPaused.selector);
-        gateway.startVaultTransfer(
+        gateway.processVaultTransfer(
             params, usdc, 100e6, emptyTA, bytes32(0), _emptyPriceData(), _emptyPriceData(), _noSwapRoute(), ""
         );
     }
@@ -370,12 +370,12 @@ contract GatewayAdminTest is BaseTest {
         gateway.fastFinishInvoice(invoice);
     }
 
-    function test_startVaultTransfer_notRelayer_reverts() public {
+    function test_processVaultTransfer_notRelayer_reverts() public {
         ReusableVaultParams memory params = _makeVaultParams(usdc);
         TokenAmount memory emptyTA = TokenAmount({token: IERC20(address(0)), amount: 0});
         vm.prank(makeAddr("notRelayer"));
         vm.expectRevert(IKiraPayGateway.NotRelayer.selector);
-        gateway.startVaultTransfer(
+        gateway.processVaultTransfer(
             params, usdc, 100e6, emptyTA, bytes32(0), _emptyPriceData(), _emptyPriceData(), _noSwapRoute(), ""
         );
     }

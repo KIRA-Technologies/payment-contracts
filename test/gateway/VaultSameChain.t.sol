@@ -14,9 +14,9 @@ import {MockPaymentHandler, MockSwapRouter} from "../base/MockContracts.sol";
 
 /// @notice Integration tests for same-chain reusable vault payment flows.
 contract VaultSameChainTest is BaseTest {
-    /* ================ startVaultTransfer — same chain, no swap ================ */
+    /* ================ processVaultTransfer — same chain, no swap ================ */
 
-    function test_startVaultTransfer_sameChain_noSwap_delivers() public {
+    function test_processVaultTransfer_sameChain_noSwap_delivers() public {
         uint256 paidAmount = 500e6;
         ReusableVaultParams memory params = _makeVaultParams(usdc);
 
@@ -26,8 +26,8 @@ contract VaultSameChainTest is BaseTest {
 
         vm.prank(RELAYER);
         vm.expectEmit(false, false, false, false);
-        emit IKiraPayGateway.VaultTransferStarted(address(0), address(0), bytes32(0));
-        gateway.startVaultTransfer(
+        emit IKiraPayGateway.VaultTransferProcessed(address(0), address(0), bytes32(0));
+        gateway.processVaultTransfer(
             params,
             usdc,
             paidAmount,
@@ -42,7 +42,7 @@ contract VaultSameChainTest is BaseTest {
         assertEq(usdc.balanceOf(RECIPIENT), recipientBefore + paidAmount);
     }
 
-    function test_startVaultTransfer_sameChain_noSwap_reusable() public {
+    function test_processVaultTransfer_sameChain_noSwap_reusable() public {
         uint256 paidAmount = 300e6;
         ReusableVaultParams memory params = _makeVaultParams(usdc);
         address vaultAddr = vaultFactory.getReusableVaultAddress(params);
@@ -50,7 +50,7 @@ contract VaultSameChainTest is BaseTest {
         // First transfer
         usdc.mint(vaultAddr, paidAmount);
         vm.prank(RELAYER);
-        gateway.startVaultTransfer(
+        gateway.processVaultTransfer(
             params,
             usdc,
             paidAmount,
@@ -66,7 +66,7 @@ contract VaultSameChainTest is BaseTest {
         usdc.mint(vaultAddr, paidAmount);
         uint256 recipientBefore = usdc.balanceOf(RECIPIENT);
         vm.prank(RELAYER);
-        gateway.startVaultTransfer(
+        gateway.processVaultTransfer(
             params,
             usdc,
             paidAmount,
@@ -81,7 +81,7 @@ contract VaultSameChainTest is BaseTest {
         assertEq(usdc.balanceOf(RECIPIENT), recipientBefore + paidAmount);
     }
 
-    function test_startVaultTransfer_sameChain_noSwap_eth() public {
+    function test_processVaultTransfer_sameChain_noSwap_eth() public {
         uint256 paidAmount = 1 ether;
         ReusableVaultParams memory params = ReusableVaultParams({
             toChainId: block.chainid,
@@ -98,7 +98,7 @@ contract VaultSameChainTest is BaseTest {
         uint256 recipientBefore = RECIPIENT.balance;
 
         vm.prank(RELAYER);
-        gateway.startVaultTransfer(
+        gateway.processVaultTransfer(
             params,
             IERC20(address(0)),
             paidAmount,
@@ -113,9 +113,9 @@ contract VaultSameChainTest is BaseTest {
         assertEq(RECIPIENT.balance, recipientBefore + paidAmount);
     }
 
-    /* ================ startVaultTransfer — same chain, with swap ================ */
+    /* ================ processVaultTransfer — same chain, with swap ================ */
 
-    function test_startVaultTransfer_sameChain_withSwap_delivers() public {
+    function test_processVaultTransfer_sameChain_withSwap_delivers() public {
         uint256 paidAmount = 3000e6; // USDC
         uint256 wethOut = 1e18; // WETH to deliver
 
@@ -138,7 +138,7 @@ contract VaultSameChainTest is BaseTest {
         uint256 recipientWethBefore = weth.balanceOf(RECIPIENT);
 
         vm.prank(RELAYER);
-        gateway.startVaultTransfer(
+        gateway.processVaultTransfer(
             params,
             usdc,
             paidAmount,
@@ -153,7 +153,7 @@ contract VaultSameChainTest is BaseTest {
         assertGe(weth.balanceOf(RECIPIENT), recipientWethBefore + wethOut);
     }
 
-    function test_startVaultTransfer_sameChain_withSwap_amountInMustEqualAvailable() public {
+    function test_processVaultTransfer_sameChain_withSwap_amountInMustEqualAvailable() public {
         uint256 paidAmount = 3000e6;
         ReusableVaultParams memory params = _makeVaultParams(weth);
         _depositToVault(params, usdc, paidAmount);
@@ -173,7 +173,7 @@ contract VaultSameChainTest is BaseTest {
 
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.NotPaidAmount.selector);
-        gateway.startVaultTransfer(
+        gateway.processVaultTransfer(
             params,
             usdc,
             paidAmount,
@@ -186,9 +186,9 @@ contract VaultSameChainTest is BaseTest {
         );
     }
 
-    /* ================ startVaultTransfer — with finalCallData ================ */
+    /* ================ processVaultTransfer — with finalCallData ================ */
 
-    function test_startVaultTransfer_sameChain_noSwap_withFinalCall() public {
+    function test_processVaultTransfer_sameChain_noSwap_withFinalCall() public {
         uint256 paidAmount = 100e6;
         bytes memory handlerCalldata = abi.encodeCall(MockPaymentHandler.handleERC20, (usdc, paidAmount, ""));
         bytes memory finalCallData = abi.encode(address(mockHandler), handlerCalldata);
@@ -205,7 +205,7 @@ contract VaultSameChainTest is BaseTest {
         _depositToVault(params, usdc, paidAmount);
 
         vm.prank(RELAYER);
-        gateway.startVaultTransfer(
+        gateway.processVaultTransfer(
             params,
             usdc,
             paidAmount,
@@ -220,14 +220,14 @@ contract VaultSameChainTest is BaseTest {
         assertEq(usdc.balanceOf(address(mockHandler)), paidAmount);
     }
 
-    /* ================ startVaultTransfer — error cases ================ */
+    /* ================ processVaultTransfer — error cases ================ */
 
-    function test_startVaultTransfer_expired_reverts() public {
+    function test_processVaultTransfer_expired_reverts() public {
         ReusableVaultParams memory params = _makeExpiredVaultParams(usdc);
 
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.VaultExpired.selector);
-        gateway.startVaultTransfer(
+        gateway.processVaultTransfer(
             params,
             usdc,
             100e6,
@@ -240,12 +240,12 @@ contract VaultSameChainTest is BaseTest {
         );
     }
 
-    function test_startVaultTransfer_zeroAmount_reverts() public {
+    function test_processVaultTransfer_zeroAmount_reverts() public {
         ReusableVaultParams memory params = _makeVaultParams(usdc);
 
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.ZeroAmount.selector);
-        gateway.startVaultTransfer(
+        gateway.processVaultTransfer(
             params,
             usdc,
             0,
@@ -258,13 +258,13 @@ contract VaultSameChainTest is BaseTest {
         );
     }
 
-    function test_startVaultTransfer_zeroExpiry_reverts() public {
+    function test_processVaultTransfer_zeroExpiry_reverts() public {
         ReusableVaultParams memory params = _makeVaultParams(usdc);
         params.expiresAt = 0;
 
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.InvalidExpiry.selector);
-        gateway.startVaultTransfer(
+        gateway.processVaultTransfer(
             params,
             usdc,
             100e6,
@@ -277,13 +277,13 @@ contract VaultSameChainTest is BaseTest {
         );
     }
 
-    function test_startVaultTransfer_zeroRecipient_reverts() public {
+    function test_processVaultTransfer_zeroRecipient_reverts() public {
         ReusableVaultParams memory params = _makeVaultParams(usdc);
         params.toAddress = address(0);
 
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.InvalidRecipient.selector);
-        gateway.startVaultTransfer(
+        gateway.processVaultTransfer(
             params,
             usdc,
             100e6,
@@ -296,14 +296,14 @@ contract VaultSameChainTest is BaseTest {
         );
     }
 
-    function test_startVaultTransfer_notPaidAmount_reverts() public {
+    function test_processVaultTransfer_notPaidAmount_reverts() public {
         // Vault has 100e6 but relayer says 200e6
         ReusableVaultParams memory params = _makeVaultParams(usdc);
         _depositToVault(params, usdc, 100e6);
 
         vm.prank(RELAYER);
         vm.expectRevert(); // Reverts with NotPaidAmount or underflow
-        gateway.startVaultTransfer(
+        gateway.processVaultTransfer(
             params,
             usdc,
             200e6, // more than deposited
@@ -316,14 +316,14 @@ contract VaultSameChainTest is BaseTest {
         );
     }
 
-    function test_startVaultTransfer_tokenMismatch_noSwapNoSameToken_reverts() public {
+    function test_processVaultTransfer_tokenMismatch_noSwapNoSameToken_reverts() public {
         ReusableVaultParams memory params = _makeVaultParams(usdc); // wants USDC
         _depositToVault(params, weth, 1e18);
 
         // No swap, paying with WETH but vault wants USDC
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.TokenMismatch.selector);
-        gateway.startVaultTransfer(
+        gateway.processVaultTransfer(
             params,
             weth,
             1e18,
@@ -431,7 +431,7 @@ contract VaultSameChainTest is BaseTest {
 
     /* ================ Fee tests ================ */
 
-    function test_startVaultTransfer_sameChain_noSwap_baseFee() public {
+    function test_processVaultTransfer_sameChain_noSwap_baseFee() public {
         uint16 baseFeeBps = 50; // 0.5%
         vm.prank(OWNER);
         feeManager.setFeeConfig(FeeConfig({baseFeeBps: baseFeeBps, routedFeeBps: 100, collector: FEE_COLLECTOR}));
@@ -448,7 +448,7 @@ contract VaultSameChainTest is BaseTest {
         uint256 collectorBefore = usdc.balanceOf(address(feeManager));
 
         vm.prank(RELAYER);
-        gateway.startVaultTransfer(
+        gateway.processVaultTransfer(
             params,
             usdc,
             paidAmount,
@@ -464,7 +464,7 @@ contract VaultSameChainTest is BaseTest {
         assertEq(usdc.balanceOf(address(feeManager)), collectorBefore + expectedFee);
     }
 
-    function test_startVaultTransfer_sameChain_withSwap_routedFee() public {
+    function test_processVaultTransfer_sameChain_withSwap_routedFee() public {
         uint16 routedFeeBps = 100; // 1%
         vm.prank(OWNER);
         feeManager.setFeeConfig(FeeConfig({baseFeeBps: 20, routedFeeBps: routedFeeBps, collector: FEE_COLLECTOR}));
@@ -492,7 +492,7 @@ contract VaultSameChainTest is BaseTest {
         uint256 collectorBefore = weth.balanceOf(address(feeManager));
 
         vm.prank(RELAYER);
-        gateway.startVaultTransfer(
+        gateway.processVaultTransfer(
             params,
             usdc,
             paidAmount,
@@ -509,7 +509,7 @@ contract VaultSameChainTest is BaseTest {
 
     /* ================ Fuzz ================ */
 
-    function testFuzz_startVaultTransfer_sameChain_exactSweep(uint96 amount) public {
+    function testFuzz_processVaultTransfer_sameChain_exactSweep(uint96 amount) public {
         vm.assume(amount > 0 && amount <= 100_000e6); // PAYER's funded USDC balance
 
         ReusableVaultParams memory params = _makeVaultParams(usdc);
@@ -518,7 +518,7 @@ contract VaultSameChainTest is BaseTest {
         uint256 recipientBefore = usdc.balanceOf(RECIPIENT);
 
         vm.prank(RELAYER);
-        gateway.startVaultTransfer(
+        gateway.processVaultTransfer(
             params,
             usdc,
             amount,

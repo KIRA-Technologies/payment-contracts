@@ -673,7 +673,7 @@ contract InvoiceSameChainTest is BaseTest {
         _setFeeConfig(baseFeeBps, 50);
 
         uint256 toAmount = 1000e6;
-        uint256 expectedFee = toAmount * baseFeeBps / 10_000; // 3e6
+        uint256 expectedFee = (toAmount * baseFeeBps) / 10_000; // 3e6
         uint256 totalDeposit = toAmount + expectedFee;
 
         Invoice memory invoice = _makeInvoice(usdc, toAmount);

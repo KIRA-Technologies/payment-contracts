@@ -14,9 +14,9 @@ import {BaseTest} from "../base/BaseTest.t.sol";
 /// Cross-chain destination-chain tests simulate bridge delivery by funding the
 /// landing address directly — actual bridging is mocked.
 contract VaultCrossChainTest is BaseTest {
-    /* ================ startVaultTransfer — cross-chain, no swap ================ */
+    /* ================ processVaultTransfer — cross-chain, no swap ================ */
 
-    function test_startVaultTransfer_crossChain_noSwap_setsLandingUsed() public {
+    function test_processVaultTransfer_crossChain_noSwap_setsLandingUsed() public {
         uint256 paidAmount = 500e6;
         ReusableVaultParams memory params = _makeCrossChainVaultParams(usdc);
         _depositToVault(params, bridgeToken, paidAmount);
@@ -28,7 +28,7 @@ contract VaultCrossChainTest is BaseTest {
         assertFalse(gateway.bridgeLandingUsed(landingAddr));
 
         vm.prank(RELAYER);
-        gateway.startVaultTransfer(
+        gateway.processVaultTransfer(
             params,
             bridgeToken,
             paidAmount,
@@ -43,7 +43,7 @@ contract VaultCrossChainTest is BaseTest {
         assertTrue(gateway.bridgeLandingUsed(landingAddr));
     }
 
-    function test_startVaultTransfer_crossChain_noSwap_emitsEvent() public {
+    function test_processVaultTransfer_crossChain_noSwap_emitsEvent() public {
         uint256 paidAmount = 500e6;
         ReusableVaultParams memory params = _makeCrossChainVaultParams(usdc);
         _depositToVault(params, bridgeToken, paidAmount);
@@ -54,8 +54,8 @@ contract VaultCrossChainTest is BaseTest {
 
         vm.prank(RELAYER);
         vm.expectEmit(true, true, true, false);
-        emit IKiraPayGateway.VaultTransferStarted(vaultAddr, landingAddr, bytes32(uint256(2)));
-        gateway.startVaultTransfer(
+        emit IKiraPayGateway.VaultTransferProcessed(vaultAddr, landingAddr, bytes32(uint256(2)));
+        gateway.processVaultTransfer(
             params,
             bridgeToken,
             paidAmount,
@@ -68,7 +68,7 @@ contract VaultCrossChainTest is BaseTest {
         );
     }
 
-    function test_startVaultTransfer_crossChain_noSwap_bridgesTokens() public {
+    function test_processVaultTransfer_crossChain_noSwap_bridgesTokens() public {
         uint256 paidAmount = 500e6;
         ReusableVaultParams memory params = _makeCrossChainVaultParams(usdc);
         _depositToVault(params, bridgeToken, paidAmount);
@@ -76,7 +76,7 @@ contract VaultCrossChainTest is BaseTest {
         uint256 adapterBalBefore = bridgeToken.balanceOf(address(mockAdapter));
 
         vm.prank(RELAYER);
-        gateway.startVaultTransfer(
+        gateway.processVaultTransfer(
             params,
             bridgeToken,
             paidAmount,
@@ -91,14 +91,14 @@ contract VaultCrossChainTest is BaseTest {
         assertGe(bridgeToken.balanceOf(address(mockAdapter)), adapterBalBefore);
     }
 
-    function test_startVaultTransfer_crossChain_noSwap_wrongPaymentToken_reverts() public {
+    function test_processVaultTransfer_crossChain_noSwap_wrongPaymentToken_reverts() public {
         uint256 paidAmount = 500e6;
         ReusableVaultParams memory params = _makeCrossChainVaultParams(usdc);
         _depositToVault(params, weth, 1e18);
 
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.TokenMismatch.selector);
-        gateway.startVaultTransfer(
+        gateway.processVaultTransfer(
             params,
             weth,
             paidAmount,
@@ -111,7 +111,7 @@ contract VaultCrossChainTest is BaseTest {
         );
     }
 
-    function test_startVaultTransfer_crossChain_reusable_differentSalts() public {
+    function test_processVaultTransfer_crossChain_reusable_differentSalts() public {
         // The vault is reusable: two deposits with different salts → two independent landings.
         uint256 paidAmount = 200e6;
         ReusableVaultParams memory params = _makeCrossChainVaultParams(usdc);
@@ -119,7 +119,7 @@ contract VaultCrossChainTest is BaseTest {
         // First transfer
         _depositToVault(params, bridgeToken, paidAmount);
         vm.prank(RELAYER);
-        gateway.startVaultTransfer(
+        gateway.processVaultTransfer(
             params,
             bridgeToken,
             paidAmount,
@@ -141,7 +141,7 @@ contract VaultCrossChainTest is BaseTest {
         // Second transfer
         _depositToVault(params, bridgeToken, paidAmount);
         vm.prank(RELAYER);
-        gateway.startVaultTransfer(
+        gateway.processVaultTransfer(
             params,
             bridgeToken,
             paidAmount,
@@ -157,7 +157,7 @@ contract VaultCrossChainTest is BaseTest {
         assertTrue(gateway.bridgeLandingUsed(landing2));
     }
 
-    function test_startVaultTransfer_crossChain_withSwap_setsLandingUsed() public {
+    function test_processVaultTransfer_crossChain_withSwap_setsLandingUsed() public {
         uint256 paidAmount = 1e18; // WETH
         uint256 bridgeOut = 3000e6; // USDC — price-consistent with 1 WETH at $3000
         mockAdapter.setBridgeInput(address(usdc), 3000e6);
@@ -189,7 +189,7 @@ contract VaultCrossChainTest is BaseTest {
         address landingAddr = _computeLandingAddr(landing);
 
         vm.prank(RELAYER);
-        gateway.startVaultTransfer(
+        gateway.processVaultTransfer(
             params,
             weth,
             paidAmount,
@@ -204,15 +204,15 @@ contract VaultCrossChainTest is BaseTest {
         assertTrue(gateway.bridgeLandingUsed(landingAddr));
     }
 
-    /* ================ startVaultTransfer — cross-chain error cases ================ */
+    /* ================ processVaultTransfer — cross-chain error cases ================ */
 
-    function test_startVaultTransfer_crossChain_expired_reverts() public {
+    function test_processVaultTransfer_crossChain_expired_reverts() public {
         ReusableVaultParams memory params = _makeExpiredVaultParams(usdc);
         _depositToVault(params, bridgeToken, 100e6);
 
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.VaultExpired.selector);
-        gateway.startVaultTransfer(
+        gateway.processVaultTransfer(
             params,
             bridgeToken,
             100e6,
@@ -225,12 +225,12 @@ contract VaultCrossChainTest is BaseTest {
         );
     }
 
-    function test_startVaultTransfer_crossChain_zeroAmount_reverts() public {
+    function test_processVaultTransfer_crossChain_zeroAmount_reverts() public {
         ReusableVaultParams memory params = _makeCrossChainVaultParams(usdc);
 
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.ZeroAmount.selector);
-        gateway.startVaultTransfer(
+        gateway.processVaultTransfer(
             params,
             bridgeToken,
             0,
@@ -243,14 +243,14 @@ contract VaultCrossChainTest is BaseTest {
         );
     }
 
-    function test_startVaultTransfer_crossChain_landingAlreadyUsed_reverts() public {
+    function test_processVaultTransfer_crossChain_landingAlreadyUsed_reverts() public {
         uint256 paidAmount = 100e6;
         ReusableVaultParams memory params = _makeCrossChainVaultParams(usdc);
 
         // First call marks landing used
         _depositToVault(params, bridgeToken, paidAmount);
         vm.prank(RELAYER);
-        gateway.startVaultTransfer(
+        gateway.processVaultTransfer(
             params,
             bridgeToken,
             paidAmount,
@@ -266,7 +266,7 @@ contract VaultCrossChainTest is BaseTest {
         _depositToVault(params, bridgeToken, paidAmount);
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.LandingAlreadyUsed.selector);
-        gateway.startVaultTransfer(
+        gateway.processVaultTransfer(
             params,
             bridgeToken,
             paidAmount,
