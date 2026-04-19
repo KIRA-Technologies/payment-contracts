@@ -36,6 +36,7 @@ contract KiraInvoiceTest is Test {
 
         testInvoice = Invoice({
             toChainId: block.chainid,
+            userId: bytes32(uint256(1)),
             recipientAddress: recipient,
             toToken: IERC20(address(token)),
             toAmount: 100e18,

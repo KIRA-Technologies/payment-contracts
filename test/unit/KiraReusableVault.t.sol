@@ -32,6 +32,7 @@ contract KiraReusableVaultTest is Test {
 
         testParams = ReusableVaultParams({
             toChainId: block.chainid,
+            userId: bytes32(uint256(1)),
             toToken: IERC20(address(token)),
             toAddress: recipient,
             refundAddress: payer,

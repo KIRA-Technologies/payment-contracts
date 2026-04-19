@@ -112,6 +112,7 @@ contract InvoiceSameChainTest is BaseTest {
         uint256 toAmount = 1 ether;
         Invoice memory invoice = Invoice({
             toChainId: block.chainid,
+            userId: USER_ID,
             recipientAddress: RECIPIENT,
             toToken: IERC20(address(0)),
             toAmount: toAmount,
@@ -216,6 +217,7 @@ contract InvoiceSameChainTest is BaseTest {
 
         Invoice memory invoice = Invoice({
             toChainId: block.chainid,
+            userId: USER_ID,
             recipientAddress: RECIPIENT,
             toToken: usdc,
             toAmount: toAmount,
@@ -517,6 +519,7 @@ contract InvoiceSameChainTest is BaseTest {
         // Invoice wants 1 WETH (expressed in WETH's 18-decimal units)
         Invoice memory invoice = Invoice({
             toChainId: block.chainid,
+            userId: USER_ID,
             recipientAddress: RECIPIENT,
             toToken: weth,
             toAmount: swapAmountOut,
@@ -603,6 +606,7 @@ contract InvoiceSameChainTest is BaseTest {
     function test_refundInvoice_success_eth() public {
         Invoice memory invoice = Invoice({
             toChainId: block.chainid,
+            userId: USER_ID,
             recipientAddress: RECIPIENT,
             toToken: IERC20(address(0)),
             toAmount: 1 ether,
@@ -703,7 +707,8 @@ contract InvoiceSameChainTest is BaseTest {
 
         uint256 amountIn = 1e18;
         uint256 toAmount = 2990e6;
-        uint256 amountOut = 3000e6; // 10 surplus
+        uint256 amountOut = 3000e6; // 10 USDC surplus to refund address
+        uint256 expectedFee = (toAmount * uint256(routedFeeBps)) / 10_000;
 
         Invoice memory invoice = _makeInvoice(usdc, toAmount);
         _depositToInvoice(invoice, weth, amountIn);
@@ -712,24 +717,26 @@ contract InvoiceSameChainTest is BaseTest {
         PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
         PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
 
+        uint256 recipientBefore = usdc.balanceOf(RECIPIENT);
+        uint256 refundBefore = usdc.balanceOf(REFUND_ADDR);
+        uint256 collectorBefore = usdc.balanceOf(address(feeManager));
+
         vm.prank(RELAYER);
         gateway.processInvoice(
             invoice, weth, TokenAmount({token: IERC20(address(0)), amount: 0}), wethPrice, usdcPrice, route, ""
         );
 
-        // Fee is on amountIn (weth) and taken from surplus
-        // swapRoute.amountIn = 1e18 WETH, expected fee = 1e18 * 50 / 10_000
-        // Fee in WETH is taken from surplus of the swap.
-        // Since we deposited exactly amountIn WETH and got exactly amountOut USDC with no surplus,
-        // weth surplus = 0, so no protocol fee collected in WETH.
         assertEq(usdc.balanceOf(address(gateway)), 0);
+        assertEq(usdc.balanceOf(RECIPIENT), recipientBefore + toAmount - expectedFee);
+        assertEq(usdc.balanceOf(REFUND_ADDR), refundBefore + (amountOut - toAmount));
+        assertEq(usdc.balanceOf(address(feeManager)), collectorBefore + expectedFee);
     }
 
     /* ================ Helpers ================ */
 
     function _setFeeConfig(uint16 baseBps, uint16 routedBps) internal {
         vm.prank(OWNER);
-        feeManager.setFeeConfig(FeeConfig({baseFeeBps: baseBps, routedFeeBps: routedBps, collector: FEE_COLLECTOR}));
+        feeManager.setUserFeeConfig(USER_ID, baseBps, routedBps);
     }
 }
 

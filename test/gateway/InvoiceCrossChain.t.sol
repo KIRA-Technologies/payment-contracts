@@ -313,6 +313,7 @@ contract InvoiceCrossChainTest is BaseTest {
 
         Invoice memory invoice = Invoice({
             toChainId: block.chainid,
+            userId: USER_ID,
             recipientAddress: RECIPIENT,
             toToken: weth,
             toAmount: wethAmount,

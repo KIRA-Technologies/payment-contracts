@@ -165,6 +165,7 @@ contract VaultCrossChainTest is BaseTest {
         // Surplus from swap goes to params.toAddress (enforced by gateway)
         ReusableVaultParams memory params = ReusableVaultParams({
             toChainId: DEST_CHAIN_ID,
+            userId: USER_ID,
             toToken: IERC20(makeAddr("destToken")),
             toAddress: RECIPIENT,
             refundAddress: REFUND_ADDR,
@@ -460,6 +461,7 @@ contract VaultCrossChainTest is BaseTest {
         // Vault wants WETH on destination chain
         ReusableVaultParams memory params = ReusableVaultParams({
             toChainId: block.chainid,
+            userId: USER_ID,
             toToken: weth,
             toAddress: RECIPIENT,
             refundAddress: REFUND_ADDR,

@@ -111,6 +111,7 @@ library KiraGatewayLib {
      *                         gateway's own price-floor (computed from defaultSlippageBps).
      * @param finalCallData   The final call data if any.
      * @param isInvoice       Whether the transfer is an invoice transfer.
+     * @param userId          User id for protocol fee lookup when collectFee is true; `bytes32(0)` when not collecting.
      * @return amountProcessed  — returns the amount received from the swap.
      */
     function handleSwapAndFinalCall(
@@ -123,7 +124,8 @@ library KiraGatewayLib {
         uint256 minSwapAmountOut,
         bytes memory finalCallData,
         bool isInvoice,
-        bool collectFee
+        bool collectFee,
+        bytes32 userId
     ) public returns (uint256 amountProcessed, bool finalCallSuccess) {
         require(cfg.pricer.validatePrice(sellPrice), IKiraPayGateway.InvalidPrice());
         require(cfg.pricer.validatePrice(buyPrice), IKiraPayGateway.InvalidPrice());
@@ -141,7 +143,7 @@ library KiraGatewayLib {
 
         // Transfer the amountIn of the swap route to the executor.
         TokenUtils.transfer(route.tokenIn, payable(address(cfg.executor)), route.amountIn);
-        (amountProcessed, finalCallSuccess) =
-            cfg.executor.swapAndTransfer(route, minSwapAmountOut, recipient, finalCallData, isInvoice, collectFee);
+        (amountProcessed, finalCallSuccess) = cfg.executor
+            .swapAndTransfer(route, minSwapAmountOut, recipient, finalCallData, isInvoice, collectFee, userId);
     }
 }

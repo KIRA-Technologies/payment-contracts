@@ -85,6 +85,7 @@ contract VaultSameChainTest is BaseTest {
         uint256 paidAmount = 1 ether;
         ReusableVaultParams memory params = ReusableVaultParams({
             toChainId: block.chainid,
+            userId: USER_ID,
             toToken: IERC20(address(0)),
             toAddress: RECIPIENT,
             refundAddress: REFUND_ADDR,
@@ -195,6 +196,7 @@ contract VaultSameChainTest is BaseTest {
 
         ReusableVaultParams memory params = ReusableVaultParams({
             toChainId: block.chainid,
+            userId: USER_ID,
             toToken: usdc,
             toAddress: RECIPIENT,
             refundAddress: REFUND_ADDR,
@@ -434,10 +436,9 @@ contract VaultSameChainTest is BaseTest {
     function test_processVaultTransfer_sameChain_noSwap_baseFee() public {
         uint16 baseFeeBps = 50; // 0.5%
         vm.prank(OWNER);
-        feeManager.setFeeConfig(FeeConfig({baseFeeBps: baseFeeBps, routedFeeBps: 100, collector: FEE_COLLECTOR}));
+        feeManager.setUserFeeConfig(USER_ID, baseFeeBps, 100);
 
         uint256 paidAmount = 1000e6;
-        // fee = paidAmount * 50 / 10_000
         uint256 expectedFee = (paidAmount * baseFeeBps) / 10_000;
         uint256 expectedNet = paidAmount - expectedFee;
 
@@ -467,7 +468,7 @@ contract VaultSameChainTest is BaseTest {
     function test_processVaultTransfer_sameChain_withSwap_routedFee() public {
         uint16 routedFeeBps = 100; // 1%
         vm.prank(OWNER);
-        feeManager.setFeeConfig(FeeConfig({baseFeeBps: 20, routedFeeBps: routedFeeBps, collector: FEE_COLLECTOR}));
+        feeManager.setUserFeeConfig(USER_ID, 20, routedFeeBps);
 
         uint256 paidAmount = 3000e6;
         uint256 swapOut = 1e18;

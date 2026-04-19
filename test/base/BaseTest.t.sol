@@ -58,6 +58,9 @@ abstract contract BaseTest is Test {
     address internal constant FEE_COLLECTOR = address(0x0006);
     address internal constant GUARDIAN = address(0x0007);
 
+    /// @notice Merchant user id used in tests for `Invoice.userId` / `ReusableVaultParams.userId` and fee config.
+    bytes32 internal constant USER_ID = bytes32(uint256(1));
+
     // Destination chain for cross-chain tests (different from block.chainid which defaults to 31337)
     uint256 internal constant DEST_CHAIN_ID = 8453; // Base mainnet
 
@@ -106,7 +109,7 @@ abstract contract BaseTest is Test {
         //   nonce+6: gateway
         // -------------------------------------------------------
         uint256 deployerNonce = vm.getNonce(address(this));
-        feeManager = new ProtocolFeeManager(OWNER);
+        feeManager = new ProtocolFeeManager(OWNER, FEE_COLLECTOR);
         address predictedGateway = vm.computeCreateAddress(address(this), deployerNonce + 6);
 
         pricer = new KiraPayPricer(SIGNER_ADDR, MAX_PRICE_AGE);
@@ -217,6 +220,7 @@ abstract contract BaseTest is Test {
     function _makeInvoice(IERC20 toToken, uint256 toAmount) internal view returns (Invoice memory) {
         return Invoice({
             toChainId: block.chainid,
+            userId: USER_ID,
             recipientAddress: RECIPIENT,
             toToken: toToken,
             toAmount: toAmount,
@@ -231,6 +235,7 @@ abstract contract BaseTest is Test {
     function _makeCrossChainInvoice(IERC20 toToken, uint256 toAmount) internal view returns (Invoice memory) {
         return Invoice({
             toChainId: DEST_CHAIN_ID,
+            userId: USER_ID,
             recipientAddress: RECIPIENT,
             toToken: toToken,
             toAmount: toAmount,
@@ -245,6 +250,7 @@ abstract contract BaseTest is Test {
     function _makeExpiredInvoice(IERC20 toToken, uint256 toAmount) internal pure returns (Invoice memory) {
         return Invoice({
             toChainId: 1,
+            userId: USER_ID,
             recipientAddress: RECIPIENT,
             toToken: toToken,
             toAmount: toAmount,
@@ -280,6 +286,7 @@ abstract contract BaseTest is Test {
     function _makeVaultParams(IERC20 toToken) internal view returns (ReusableVaultParams memory) {
         return ReusableVaultParams({
             toChainId: block.chainid,
+            userId: USER_ID,
             toToken: toToken,
             toAddress: RECIPIENT,
             refundAddress: REFUND_ADDR,
@@ -292,6 +299,7 @@ abstract contract BaseTest is Test {
     function _makeCrossChainVaultParams(IERC20 toToken) internal view returns (ReusableVaultParams memory) {
         return ReusableVaultParams({
             toChainId: DEST_CHAIN_ID,
+            userId: USER_ID,
             toToken: toToken,
             toAddress: RECIPIENT,
             refundAddress: REFUND_ADDR,
@@ -304,6 +312,7 @@ abstract contract BaseTest is Test {
     function _makeExpiredVaultParams(IERC20 toToken) internal pure returns (ReusableVaultParams memory) {
         return ReusableVaultParams({
             toChainId: 1,
+            userId: USER_ID,
             toToken: toToken,
             toAddress: RECIPIENT,
             refundAddress: REFUND_ADDR,

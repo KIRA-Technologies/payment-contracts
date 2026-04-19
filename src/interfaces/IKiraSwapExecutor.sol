@@ -105,6 +105,8 @@ interface IKiraSwapExecutor {
      * @param recipient         The recipient of the swap output.
      * @param finalCallData     The final call data if any.
      * @param isInvoice         Whether the transfer is an invoice transfer.
+     * @param userId            User/merchant id for `ProtocolFeeManager.computeFee` when collectFee is true; use
+     *                          `bytes32(0)` when collectFee is false (unused).
      * @return amountToProcess  — returns the amount to process.
      */
     function swapAndTransfer(
@@ -113,7 +115,8 @@ interface IKiraSwapExecutor {
         address recipient,
         bytes calldata finalCallData,
         bool isInvoice,
-        bool collectFee
+        bool collectFee,
+        bytes32 userId
     ) external returns (uint256 amountToProcess, bool finalCallSuccess);
 
     /**

@@ -16,6 +16,7 @@ contract KiraReusableVaultFactoryTest is Test {
 
     KiraReusableVaultFactory internal factory;
     address internal gateway = makeAddr("gateway");
+    bytes32 internal constant _TEST_USER_ID = bytes32(uint256(1));
 
     /* ================ Setup ================ */
 
@@ -128,6 +129,7 @@ contract KiraReusableVaultFactoryTest is Test {
 
         ReusableVaultParams memory params = ReusableVaultParams({
             toChainId: block.chainid,
+            userId: _TEST_USER_ID,
             toToken: IERC20(fixedToken),
             toAddress: toAddress,
             refundAddress: fixedRefund,
@@ -149,6 +151,7 @@ contract KiraReusableVaultFactoryTest is Test {
     function _makeParams(address recipient) internal view returns (ReusableVaultParams memory) {
         return ReusableVaultParams({
             toChainId: block.chainid,
+            userId: _TEST_USER_ID,
             toToken: IERC20(FIXED_TOKEN),
             toAddress: recipient,
             refundAddress: FIXED_REFUND,

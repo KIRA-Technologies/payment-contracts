@@ -11,12 +11,11 @@ import {TokenUtils} from "../libraries/TokenUtils.sol";
  * @author KIRA Technologies Limited
  * @notice Manages protocol fee rates, computation, and collection.
  *
- * Authorized callers (typically KiraPayGateway and KiraSwapExecutor) query fee
- * rates during settlement and transfer fees into this contract. The collector
- * later sweeps accrued balances in batch. The owner controls fee parameters.
+ * Fee rates are set per userId by the owner or the authorised registrar
+ * (KiraUserRegistry). A single global collector receives all accrued fees.
  *
- * Fee tokens must be transferred to this contract before calling `collectFee`;
- * the contract then forwards them to the configured collector address.
+ * Fee tokens must be transferred to this contract before calling `collectFees`;
+ * the function then forwards them to the collector.
  */
 contract ProtocolFeeManager is IProtocolFeeManager, Ownable {
     /* ================ Constants ================ */
@@ -26,33 +25,42 @@ contract ProtocolFeeManager is IProtocolFeeManager, Ownable {
 
     /* ================ State ================ */
 
-    /// @notice Protocol fee configuration. collector == address(0) means fees are disabled.
-    FeeConfig private _feeConfig;
+    /// @notice Global fee collector. address(0) means fees are disabled.
+    address private _collector;
+
+    /// @notice Address authorised to call setUserFeeConfig (expected: KiraUserRegistry).
+    address public registrar;
+
+    /// @notice Per-merchant fee configurations keyed by user id.
+    mapping(bytes32 => FeeConfig) private _userFeeConfigs;
 
     /* ================ Constructor ================ */
 
     /**
-     * @param _owner Owner that controls fee parameters and caller authorization.
+     * @param _owner      Owner that controls fee parameters and collector.
+     * @param collector_  Initial fee collector address. address(0) disables fees.
      */
-    constructor(address _owner) Ownable(_owner) {}
+    constructor(address _owner, address collector_) Ownable(_owner) {
+        _collector = collector_;
+        emit CollectorUpdated(collector_);
+    }
 
     /* ================ View functions ================ */
 
     /// @inheritdoc IProtocolFeeManager
-    function feeConfig() external view returns (FeeConfig memory) {
-        return _feeConfig;
+    function collector() external view returns (address) {
+        return _collector;
     }
 
     /// @inheritdoc IProtocolFeeManager
-    function getEffectiveBps(bool isRouted) external view returns (uint256 bps) {
-        FeeConfig memory fc = _feeConfig;
-        bps = isRouted ? fc.routedFeeBps : fc.baseFeeBps;
+    function getUserFeeConfig(bytes32 userId) external view returns (FeeConfig memory) {
+        return _userFeeConfigs[userId];
     }
 
     /// @inheritdoc IProtocolFeeManager
-    function computeFee(uint256 grossAmount, bool isRouted) public view returns (uint256 fee) {
-        FeeConfig memory fc = _feeConfig;
-        if (fc.collector == address(0)) return 0;
+    function computeFee(uint256 grossAmount, bool isRouted, bytes32 userId) public view returns (uint256 fee) {
+        if (_collector == address(0)) return 0;
+        FeeConfig memory fc = _userFeeConfigs[userId];
         uint256 effectiveBps = isRouted ? fc.routedFeeBps : fc.baseFeeBps;
         if (effectiveBps == 0) return 0;
         fee = (grossAmount * effectiveBps) / 10_000;
@@ -62,27 +70,40 @@ contract ProtocolFeeManager is IProtocolFeeManager, Ownable {
 
     /// @inheritdoc IProtocolFeeManager
     function collectFees(IERC20[] calldata tokens) external {
-        address collector = _feeConfig.collector;
-        require(collector != address(0), InvalidCollector());
-        require(msg.sender == collector, NotCollector());
+        address col = _collector;
+        require(col != address(0), InvalidCollector());
+        require(msg.sender == col, NotCollector());
         uint256 n = tokens.length;
         for (uint256 i = 0; i < n; ++i) {
             IERC20 token = tokens[i];
             uint256 amount = TokenUtils.getBalanceOf(token, address(this));
             if (amount == 0) continue;
-            TokenUtils.transfer(token, payable(collector), amount);
-            emit ProtocolFeeCollected(address(token), amount, collector);
+            TokenUtils.transfer(token, payable(col), amount);
+            emit ProtocolFeeCollected(address(token), amount, col);
         }
     }
 
     /* ================ Admin ================ */
 
     /// @inheritdoc IProtocolFeeManager
-    function setFeeConfig(FeeConfig calldata config) external onlyOwner {
-        require(config.baseFeeBps <= _MAX_FEE_BPS, FeeTooHigh());
-        require(config.routedFeeBps <= _MAX_FEE_BPS, FeeTooHigh());
-        _feeConfig = config;
-        emit FeeConfigUpdated(config);
+    function setCollector(address collector_) external onlyOwner {
+        _collector = collector_;
+        emit CollectorUpdated(collector_);
+    }
+
+    /// @inheritdoc IProtocolFeeManager
+    function setRegistrar(address _registrar) external onlyOwner {
+        registrar = _registrar;
+        emit RegistrarUpdated(_registrar);
+    }
+
+    /// @inheritdoc IProtocolFeeManager
+    function setUserFeeConfig(bytes32 userId, uint16 baseFeeBps, uint16 routedFeeBps) external {
+        require(msg.sender == owner() || msg.sender == registrar, NotAuthorized());
+        require(baseFeeBps <= _MAX_FEE_BPS, FeeTooHigh());
+        require(routedFeeBps <= _MAX_FEE_BPS, FeeTooHigh());
+        _userFeeConfigs[userId] = FeeConfig({baseFeeBps: baseFeeBps, routedFeeBps: routedFeeBps});
+        emit UserFeeConfigSet(userId, baseFeeBps, routedFeeBps);
     }
 
     /* ================ Receive ================ */

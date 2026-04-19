@@ -88,7 +88,8 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
         address recipient,
         bytes calldata finalCallData,
         bool isInvoice,
-        bool collectFee
+        bool collectFee,
+        bytes32 userId
     ) external onlyGateway returns (uint256 amountToProcess, bool finalCallSuccess) {
         require(approvedRouters[route.router], RouterNotApproved());
 
@@ -114,7 +115,7 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
             amountToProcess = minSwapAmountOut;
             uint256 feeCollected;
             if (collectFee) {
-                feeCollected = _collectFeeFromExecutor(route.tokenOut, amountToProcess);
+                feeCollected = _collectFeeFromExecutor(route.tokenOut, amountToProcess, userId);
                 amountToProcess -= feeCollected;
             }
 
@@ -143,7 +144,7 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
 
             amountToProcess = balanceAfter;
             if (collectFee) {
-                amountToProcess -= _collectFeeFromExecutor(route.tokenOut, amountToProcess);
+                amountToProcess -= _collectFeeFromExecutor(route.tokenOut, amountToProcess, userId);
             }
 
             if (finalCallData.length > 0) {
@@ -200,9 +201,9 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
     }
 
     /// @notice Collects the protocol fee from the executor.
-    function _collectFeeFromExecutor(IERC20 token, uint256 baseAmount) internal returns (uint256 fee) {
+    function _collectFeeFromExecutor(IERC20 token, uint256 baseAmount, bytes32 userId) internal returns (uint256 fee) {
         if (address(protocolFeeManager) == address(0)) return 0;
-        fee = protocolFeeManager.computeFee(baseAmount, true);
+        fee = protocolFeeManager.computeFee(baseAmount, true, userId);
         if (fee == 0) return 0;
         TokenUtils.transfer(token, payable(address(protocolFeeManager)), fee);
     }

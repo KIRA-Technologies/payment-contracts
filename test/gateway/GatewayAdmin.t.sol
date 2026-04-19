@@ -265,63 +265,63 @@ contract GatewayAdminTest is BaseTest {
 
     /* ================ Fee configuration ================ */
 
-    function test_setFeeConfig_success() public {
-        FeeConfig memory config = FeeConfig({baseFeeBps: 30, routedFeeBps: 50, collector: FEE_COLLECTOR});
-
+    function test_setCollector_success() public {
+        address newCollector = makeAddr("newCollector");
         vm.prank(OWNER);
-        vm.expectEmit(false, false, false, true);
-        emit IProtocolFeeManager.FeeConfigUpdated(config);
-        feeManager.setFeeConfig(config);
+        vm.expectEmit(true, false, false, false);
+        emit IProtocolFeeManager.CollectorUpdated(newCollector);
+        feeManager.setCollector(newCollector);
+        assertEq(feeManager.collector(), newCollector);
+    }
 
-        FeeConfig memory stored = feeManager.feeConfig();
+    function test_setCollector_toZero_disablesFees() public {
+        vm.prank(OWNER);
+        feeManager.setCollector(address(0));
+        assertEq(feeManager.collector(), address(0));
+    }
+
+    function test_setCollector_onlyOwner_reverts() public {
+        vm.expectRevert();
+        feeManager.setCollector(makeAddr("x"));
+    }
+
+    function test_setUserFeeConfig_success() public {
+        bytes32 merchantUserId = bytes32(uint256(uint160(makeAddr("merchant"))));
+        vm.prank(OWNER);
+        vm.expectEmit(true, false, false, true);
+        emit IProtocolFeeManager.UserFeeConfigSet(merchantUserId, 30, 50);
+        feeManager.setUserFeeConfig(merchantUserId, 30, 50);
+
+        FeeConfig memory stored = feeManager.getUserFeeConfig(merchantUserId);
         assertEq(stored.baseFeeBps, 30);
         assertEq(stored.routedFeeBps, 50);
-        assertEq(stored.collector, FEE_COLLECTOR);
     }
 
-    function test_setFeeConfig_maxBps() public {
-        FeeConfig memory config = FeeConfig({baseFeeBps: 1000, routedFeeBps: 1000, collector: FEE_COLLECTOR});
+    function test_setUserFeeConfig_maxBps() public {
+        bytes32 merchantUserId = bytes32(uint256(uint160(makeAddr("merchant"))));
         vm.prank(OWNER);
-        feeManager.setFeeConfig(config);
-        assertEq(feeManager.feeConfig().baseFeeBps, 1000);
+        feeManager.setUserFeeConfig(merchantUserId, 1000, 1000);
+        assertEq(feeManager.getUserFeeConfig(merchantUserId).baseFeeBps, 1000);
     }
 
-    function test_setFeeConfig_baseFeeTooHigh_reverts() public {
-        FeeConfig memory config = FeeConfig({baseFeeBps: 1001, routedFeeBps: 50, collector: FEE_COLLECTOR});
+    function test_setUserFeeConfig_baseFeeTooHigh_reverts() public {
         vm.prank(OWNER);
         vm.expectRevert(IProtocolFeeManager.FeeTooHigh.selector);
-        feeManager.setFeeConfig(config);
+        feeManager.setUserFeeConfig(bytes32(uint256(uint160(makeAddr("merchant")))), 1001, 50);
     }
 
-    function test_setFeeConfig_routedFeeTooHigh_reverts() public {
-        FeeConfig memory config = FeeConfig({baseFeeBps: 30, routedFeeBps: 1001, collector: FEE_COLLECTOR});
+    function test_setUserFeeConfig_routedFeeTooHigh_reverts() public {
         vm.prank(OWNER);
         vm.expectRevert(IProtocolFeeManager.FeeTooHigh.selector);
-        feeManager.setFeeConfig(config);
+        feeManager.setUserFeeConfig(bytes32(uint256(uint160(makeAddr("merchant")))), 30, 1001);
     }
 
-    function test_setFeeConfig_zeroCollector_clearsCollector() public {
-        // First enable fees with a real collector.
-        vm.prank(OWNER);
-        feeManager.setFeeConfig(FeeConfig({baseFeeBps: 30, routedFeeBps: 50, collector: FEE_COLLECTOR}));
-        assertEq(feeManager.feeConfig().collector, FEE_COLLECTOR);
-
-        // Setting collector to address(0) is now allowed — it disables fee collection entirely.
-        vm.prank(OWNER);
-        feeManager.setFeeConfig(FeeConfig({baseFeeBps: 0, routedFeeBps: 0, collector: address(0)}));
-        assertEq(feeManager.feeConfig().collector, address(0));
-    }
-
-    function test_setFeeConfig_onlyOwner_reverts() public {
-        FeeConfig memory config = FeeConfig({baseFeeBps: 10, routedFeeBps: 20, collector: FEE_COLLECTOR});
+    function test_setUserFeeConfig_onlyOwner_reverts() public {
         vm.expectRevert();
-        feeManager.setFeeConfig(config);
+        feeManager.setUserFeeConfig(bytes32(uint256(uint160(makeAddr("merchant")))), 10, 20);
     }
 
     function test_collectFees_sweepsAccruedBalance() public {
-        vm.prank(OWNER);
-        feeManager.setFeeConfig(FeeConfig({baseFeeBps: 30, routedFeeBps: 50, collector: FEE_COLLECTOR}));
-
         usdc.mint(address(feeManager), 100e6);
         weth.mint(address(feeManager), 2e18);
 
@@ -342,9 +342,6 @@ contract GatewayAdminTest is BaseTest {
     }
 
     function test_collectFees_onlyCollector_reverts() public {
-        vm.prank(OWNER);
-        feeManager.setFeeConfig(FeeConfig({baseFeeBps: 30, routedFeeBps: 50, collector: FEE_COLLECTOR}));
-
         IERC20[] memory tokens = new IERC20[](1);
         tokens[0] = usdc;
 

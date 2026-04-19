@@ -267,7 +267,7 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
 
         // Pull exactly toAmount from relayer and deliver to recipient.
         TokenUtils.transferFrom(invoice.toToken, msg.sender, address(this), invoice.toAmount);
-        uint256 netAmount = _collectFeeFromGateway(invoice.toToken, invoice.toAmount, true);
+        uint256 netAmount = _collectFeeFromGateway(invoice.toToken, invoice.toAmount, true, invoice.userId);
         KiraGatewayLib.GatewayConfig memory cfg = _gatewayCfg();
         bool finalCallSuccess = cfg.deliver(invoice.toToken, invoice.recipientAddress, invoice.finalCallData, netAmount);
 
@@ -320,14 +320,15 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
                 invoice.toAmount,
                 invoice.finalCallData,
                 true,
-                true // collect fee
+                true, // collect fee
+                invoice.userId
             );
             paymentTokenConsumed = swapRoute.amountIn;
         } else {
             //------ NO SWAP ------//
 
             require(address(bridgeTokenOut.token) == address(invoice.toToken), TokenMismatch());
-            uint256 netAmount = _collectFeeFromGateway(invoice.toToken, invoice.toAmount, true);
+            uint256 netAmount = _collectFeeFromGateway(invoice.toToken, invoice.toAmount, true, invoice.userId);
             finalCallSuccess = cfg.deliver(invoice.toToken, invoice.recipientAddress, invoice.finalCallData, netAmount);
             paymentTokenConsumed = invoice.toAmount;
         }
@@ -452,7 +453,7 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
 
         // Pull toToken from relayer and deliver to recipient.
         TokenUtils.transferFrom(params.toToken, msg.sender, address(this), amountToDeliver);
-        uint256 netAmount = _collectFeeFromGateway(params.toToken, amountToDeliver, true);
+        uint256 netAmount = _collectFeeFromGateway(params.toToken, amountToDeliver, true, params.userId);
         bool finalCallSuccess = cfg.deliver(params.toToken, params.toAddress, params.finalCallData, netAmount);
 
         emit VaultTransferFastFinished(landingAddr, msg.sender, finalCallSuccess);
@@ -507,13 +508,14 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
                 0, // 0 = defer to gateway's computed slippage floor (defaultSlippageBps)
                 params.finalCallData,
                 false,
-                true // collect fee
+                true, // collect fee
+                params.userId
             );
         } else {
             //------ NO SWAP ------//
 
             require(address(deliverToken) == address(params.toToken), TokenMismatch());
-            uint256 netAmount = _collectFeeFromGateway(params.toToken, bridgedAmount, true);
+            uint256 netAmount = _collectFeeFromGateway(params.toToken, bridgedAmount, true, params.userId);
             finalCallSuccess = cfg.deliver(deliverToken, params.toAddress, params.finalCallData, netAmount);
         }
 
@@ -606,13 +608,14 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
                 invoice.toAmount,
                 finalCallData,
                 true,
-                fastFinisher == address(0)
+                fastFinisher == address(0),
+                invoice.userId
             );
             paymentTokenConsumed = swapRoute.amountIn;
         } else {
             uint256 netAmount = invoice.toAmount;
             if (fastFinisher == address(0)) {
-                netAmount = _collectFeeFromGateway(invoice.toToken, invoice.toAmount, false);
+                netAmount = _collectFeeFromGateway(invoice.toToken, invoice.toAmount, false, invoice.userId);
             }
             // Deliver to the fast-finisher (repayment) or the invoice owner.
             finalCallSuccess = cfg.deliver(invoice.toToken, deliveryTarget, finalCallData, netAmount);
@@ -655,7 +658,8 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
                 inAmount,
                 bytes(""),
                 true,
-                false
+                false, // not collecting fee
+                bytes32(0)
             );
             bridgeToken = IERC20(bridgeTokenIn);
             paymentTokenConsumed = swapRoute.amountIn;
@@ -716,14 +720,15 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
                 0, // 0 = defer to gateway's computed slippage floor (defaultSlippageBps)
                 callData,
                 false,
-                fastFinisher == address(0) // collect fee if not fast-finisher, send true
+                fastFinisher == address(0), // collect fee if not fast-finisher, send true
+                params.userId
             );
         } else {
             //------ NO SWAP ------//
 
             uint256 netAmount = availableAmount;
             if (fastFinisher == address(0)) {
-                netAmount = _collectFeeFromGateway(params.toToken, availableAmount, false);
+                netAmount = _collectFeeFromGateway(params.toToken, availableAmount, false, params.userId);
             }
             finalCallSuccess = cfg.deliver(params.toToken, deliveryTarget, callData, netAmount);
         }
@@ -771,7 +776,8 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
                 inAmount,
                 bytes(""),
                 false,
-                false
+                false, // not collecting fee
+                bytes32(0)
             );
             bridgeToken = IERC20(bridgeTokenIn);
             paymentTokenConsumed = swapRoute.amountIn;
@@ -827,13 +833,13 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
     }
 
     /// @notice Collects the protocol fee from the gateway.
-    function _collectFeeFromGateway(IERC20 token, uint256 amountBeforeFee, bool isRouted)
+    function _collectFeeFromGateway(IERC20 token, uint256 amountBeforeFee, bool isRouted, bytes32 userId)
         internal
         returns (uint256 netAmount)
     {
         netAmount = amountBeforeFee;
         if (address(protocolFeeManager) == address(0)) return netAmount;
-        uint256 fee = protocolFeeManager.computeFee(amountBeforeFee, isRouted);
+        uint256 fee = protocolFeeManager.computeFee(amountBeforeFee, isRouted, userId);
         if (fee == 0) return netAmount;
         TokenUtils.transfer(token, payable(address(protocolFeeManager)), fee);
         netAmount = amountBeforeFee - fee;
