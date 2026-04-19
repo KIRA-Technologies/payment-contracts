@@ -33,7 +33,8 @@ contract InvoiceSameChainTest is BaseTest {
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
-            ""
+            "",
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
         );
 
         assertEq(usdc.balanceOf(RECIPIENT), recipientBefore + toAmount);
@@ -56,7 +57,8 @@ contract InvoiceSameChainTest is BaseTest {
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
-            ""
+            "",
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
         );
 
         assertEq(uint256(gateway.invoiceStates(invoiceHash)), uint256(InvoiceState.COMPLETE));
@@ -80,7 +82,8 @@ contract InvoiceSameChainTest is BaseTest {
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
-            ""
+            "",
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
         );
     }
 
@@ -100,7 +103,8 @@ contract InvoiceSameChainTest is BaseTest {
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
-            ""
+            "",
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
         );
 
         // Recipient gets toAmount, surplus goes to refundAddress
@@ -134,7 +138,8 @@ contract InvoiceSameChainTest is BaseTest {
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
-            ""
+            "",
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
         );
 
         assertEq(RECIPIENT.balance, recipientBefore + toAmount);
@@ -159,7 +164,14 @@ contract InvoiceSameChainTest is BaseTest {
 
         vm.prank(RELAYER);
         gateway.processInvoice(
-            invoice, weth, TokenAmount({token: IERC20(address(0)), amount: 0}), wethPrice, usdcPrice, route, ""
+            invoice,
+            weth,
+            TokenAmount({token: IERC20(address(0)), amount: 0}),
+            wethPrice,
+            usdcPrice,
+            route,
+            "",
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
         );
 
         // Recipient should get at least toAmount
@@ -181,7 +193,14 @@ contract InvoiceSameChainTest is BaseTest {
 
         vm.prank(RELAYER);
         gateway.processInvoice(
-            invoice, weth, TokenAmount({token: IERC20(address(0)), amount: 0}), wethPrice, usdcPrice, route, ""
+            invoice,
+            weth,
+            TokenAmount({token: IERC20(address(0)), amount: 0}),
+            wethPrice,
+            usdcPrice,
+            route,
+            "",
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
         );
 
         assertEq(uint256(gateway.invoiceStates(invoiceHash)), uint256(InvoiceState.COMPLETE));
@@ -203,7 +222,14 @@ contract InvoiceSameChainTest is BaseTest {
 
         vm.prank(RELAYER);
         gateway.processInvoice(
-            invoice, weth, TokenAmount({token: IERC20(address(0)), amount: 0}), wethPrice, usdcPrice, route, ""
+            invoice,
+            weth,
+            TokenAmount({token: IERC20(address(0)), amount: 0}),
+            wethPrice,
+            usdcPrice,
+            route,
+            "",
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
         );
 
         // Handler received the tokens
@@ -237,7 +263,8 @@ contract InvoiceSameChainTest is BaseTest {
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
-            ""
+            "",
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
         );
 
         assertEq(usdc.balanceOf(address(mockHandler)), toAmount);
@@ -257,7 +284,8 @@ contract InvoiceSameChainTest is BaseTest {
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
-            ""
+            "",
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
         );
     }
 
@@ -273,7 +301,8 @@ contract InvoiceSameChainTest is BaseTest {
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
-            ""
+            "",
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
         );
 
         // Deposit again and try to process again
@@ -288,7 +317,8 @@ contract InvoiceSameChainTest is BaseTest {
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
-            ""
+            "",
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
         );
     }
 
@@ -305,7 +335,8 @@ contract InvoiceSameChainTest is BaseTest {
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
-            ""
+            "",
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
         );
     }
 
@@ -322,7 +353,8 @@ contract InvoiceSameChainTest is BaseTest {
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
-            ""
+            "",
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
         );
     }
 
@@ -339,7 +371,8 @@ contract InvoiceSameChainTest is BaseTest {
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
-            ""
+            "",
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
         );
     }
 
@@ -357,7 +390,8 @@ contract InvoiceSameChainTest is BaseTest {
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
-            ""
+            "",
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
         );
     }
 
@@ -376,7 +410,14 @@ contract InvoiceSameChainTest is BaseTest {
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.SlippageTooHigh.selector);
         gateway.processInvoice(
-            invoice, weth, TokenAmount({token: IERC20(address(0)), amount: 0}), wethPrice, usdcPrice, route, ""
+            invoice,
+            weth,
+            TokenAmount({token: IERC20(address(0)), amount: 0}),
+            wethPrice,
+            usdcPrice,
+            route,
+            "",
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
         );
     }
 
@@ -393,7 +434,7 @@ contract InvoiceSameChainTest is BaseTest {
         vm.prank(RELAYER);
         vm.expectEmit(true, true, false, false);
         emit IKiraPayGateway.InvoiceFastFinished(invoiceHash, RELAYER, false);
-        gateway.fastFinishInvoice(invoice);
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
 
         // Recipient received payment from relayer
         assertEq(usdc.balanceOf(RECIPIENT), recipientBefore + toAmount);
@@ -406,7 +447,7 @@ contract InvoiceSameChainTest is BaseTest {
         bytes32 invoiceHash = keccak256(abi.encode(invoice));
 
         vm.prank(RELAYER);
-        gateway.fastFinishInvoice(invoice);
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
 
         assertEq(gateway.invoiceFastFinisher(invoiceHash), RELAYER);
     }
@@ -417,7 +458,7 @@ contract InvoiceSameChainTest is BaseTest {
 
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.WrongChain.selector);
-        gateway.fastFinishInvoice(invoice);
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
     }
 
     function test_fastFinishInvoice_expired_reverts() public {
@@ -429,18 +470,18 @@ contract InvoiceSameChainTest is BaseTest {
 
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.InvoiceExpired.selector);
-        gateway.fastFinishInvoice(invoice);
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
     }
 
     function test_fastFinishInvoice_alreadyFastFinished_reverts() public {
         Invoice memory invoice = _makeInvoice(usdc, 100e6);
 
         vm.prank(RELAYER);
-        gateway.fastFinishInvoice(invoice);
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
 
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.InvoiceAlreadyFastFinished.selector);
-        gateway.fastFinishInvoice(invoice);
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
     }
 
     function test_fastFinishInvoice_alreadyClaimed_reverts() public {
@@ -456,13 +497,14 @@ contract InvoiceSameChainTest is BaseTest {
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
-            ""
+            "",
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
         );
 
         // Now fastFinish should fail because it's already COMPLETE
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.InvoiceAlreadyClaimed.selector);
-        gateway.fastFinishInvoice(invoice);
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
     }
 
     /* ================ claimInvoice — no fast finish ================ */
@@ -482,7 +524,12 @@ contract InvoiceSameChainTest is BaseTest {
         vm.expectEmit(true, true, false, false);
         emit IKiraPayGateway.InvoiceClaimed(invoiceHash, RELAYER, false);
         gateway.claimInvoice(
-            invoice, TokenAmount({token: usdc, amount: toAmount}), _emptyPriceData(), _emptyPriceData(), _noSwapRoute()
+            invoice,
+            TokenAmount({token: usdc, amount: toAmount}),
+            _emptyPriceData(),
+            _emptyPriceData(),
+            _noSwapRoute(),
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
         );
 
         assertEq(usdc.balanceOf(RECIPIENT), recipientBefore + toAmount);
@@ -495,7 +542,7 @@ contract InvoiceSameChainTest is BaseTest {
 
         // Fast-finish first
         vm.prank(RELAYER);
-        gateway.fastFinishInvoice(invoice);
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
 
         // Bridge delivers funds to vault
         address vaultAddr = invoiceFactory.getInvoiceAddress(invoice);
@@ -505,7 +552,12 @@ contract InvoiceSameChainTest is BaseTest {
 
         vm.prank(RELAYER);
         gateway.claimInvoice(
-            invoice, TokenAmount({token: usdc, amount: toAmount}), _emptyPriceData(), _emptyPriceData(), _noSwapRoute()
+            invoice,
+            TokenAmount({token: usdc, amount: toAmount}),
+            _emptyPriceData(),
+            _emptyPriceData(),
+            _noSwapRoute(),
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
         );
 
         // Relayer gets repaid the bridged funds
@@ -540,7 +592,14 @@ contract InvoiceSameChainTest is BaseTest {
         uint256 recipientWethBefore = weth.balanceOf(RECIPIENT);
 
         vm.prank(RELAYER);
-        gateway.claimInvoice(invoice, TokenAmount({token: usdc, amount: bridgeAmount}), usdcPrice, wethPrice, route);
+        gateway.claimInvoice(
+            invoice,
+            TokenAmount({token: usdc, amount: bridgeAmount}),
+            usdcPrice,
+            wethPrice,
+            route,
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
+        );
 
         assertGe(weth.balanceOf(RECIPIENT), recipientWethBefore + swapAmountOut);
     }
@@ -554,7 +613,12 @@ contract InvoiceSameChainTest is BaseTest {
 
         vm.prank(RELAYER);
         gateway.claimInvoice(
-            invoice, TokenAmount({token: usdc, amount: toAmount}), _emptyPriceData(), _emptyPriceData(), _noSwapRoute()
+            invoice,
+            TokenAmount({token: usdc, amount: toAmount}),
+            _emptyPriceData(),
+            _emptyPriceData(),
+            _noSwapRoute(),
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
         );
 
         // Try to claim again
@@ -562,7 +626,12 @@ contract InvoiceSameChainTest is BaseTest {
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.InvoiceAlreadyClaimed.selector);
         gateway.claimInvoice(
-            invoice, TokenAmount({token: usdc, amount: toAmount}), _emptyPriceData(), _emptyPriceData(), _noSwapRoute()
+            invoice,
+            TokenAmount({token: usdc, amount: toAmount}),
+            _emptyPriceData(),
+            _emptyPriceData(),
+            _noSwapRoute(),
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
         );
     }
 
@@ -572,7 +641,12 @@ contract InvoiceSameChainTest is BaseTest {
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.NothingToClaim.selector);
         gateway.claimInvoice(
-            invoice, TokenAmount({token: usdc, amount: 100e6}), _emptyPriceData(), _emptyPriceData(), _noSwapRoute()
+            invoice,
+            TokenAmount({token: usdc, amount: 100e6}),
+            _emptyPriceData(),
+            _emptyPriceData(),
+            _noSwapRoute(),
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
         );
     }
 
@@ -582,7 +656,12 @@ contract InvoiceSameChainTest is BaseTest {
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.WrongChain.selector);
         gateway.claimInvoice(
-            invoice, TokenAmount({token: usdc, amount: 100e6}), _emptyPriceData(), _emptyPriceData(), _noSwapRoute()
+            invoice,
+            TokenAmount({token: usdc, amount: 100e6}),
+            _emptyPriceData(),
+            _emptyPriceData(),
+            _noSwapRoute(),
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
         );
     }
 
@@ -646,7 +725,8 @@ contract InvoiceSameChainTest is BaseTest {
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
-            ""
+            "",
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
         );
 
         // Invoice is COMPLETE — can't refund
@@ -694,7 +774,8 @@ contract InvoiceSameChainTest is BaseTest {
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
-            ""
+            "",
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
         );
 
         assertEq(usdc.balanceOf(RECIPIENT), recipientBefore + toAmount - expectedFee);
@@ -723,7 +804,14 @@ contract InvoiceSameChainTest is BaseTest {
 
         vm.prank(RELAYER);
         gateway.processInvoice(
-            invoice, weth, TokenAmount({token: IERC20(address(0)), amount: 0}), wethPrice, usdcPrice, route, ""
+            invoice,
+            weth,
+            TokenAmount({token: IERC20(address(0)), amount: 0}),
+            wethPrice,
+            usdcPrice,
+            route,
+            "",
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
         );
 
         assertEq(usdc.balanceOf(address(gateway)), 0);

@@ -8,6 +8,7 @@ import {IKiraPayPricer, PriceData} from "./IKiraPayPricer.sol";
 import {IProtocolFeeManager} from "./IProtocolFeeManager.sol";
 import {IKiraReusableVaultFactory} from "./IKiraReusableVaultFactory.sol";
 import {IKiraSwapExecutor} from "./IKiraSwapExecutor.sol";
+import {IKiraUserRegistry} from "./IKiraUserRegistry.sol";
 import "../libraries/KiraPayTypes.sol";
 import {TokenAmount} from "../libraries/TokenUtils.sol";
 
@@ -63,6 +64,11 @@ interface IKiraPayGateway {
     error InsufficientAmount();
     error NotPaidAmount();
     error SurplusRecipientMismatch();
+    error InvalidAttestation();
+    error AttestationExpired();
+    error UserNotActive();
+    error ZeroAttestationSigner();
+    error ZeroUserRegistry();
 
     /* ================ Events ================ */
 
@@ -89,6 +95,7 @@ interface IKiraPayGateway {
     event GuardianSet(address indexed oldGuardian, address indexed newGuardian);
     event GatewayPaused(address indexed by);
     event GatewayUnpaused(address indexed by);
+    event AttestationSignerUpdated(address indexed oldSigner, address indexed newSigner);
 
     /* ================ View functions ================ */
 
@@ -130,6 +137,30 @@ interface IKiraPayGateway {
     function defaultSlippageBps() external view returns (uint256);
 
     function protocolFeeManager() external view returns (IProtocolFeeManager);
+
+    /**
+     * @notice KiraUserRegistry.
+     */
+    function userRegistry() external view returns (IKiraUserRegistry);
+
+    /**
+     * @notice Address whose EIP-712 signature authorises `Invoice` and reusable-vault settlement.
+     */
+    function attestationSigner() external view returns (address);
+
+    /**
+     * @notice EIP-712 digest the `attestationSigner` must sign for a given invoice and expiry.
+     * @dev Used by off-chain integrators and tests; equals the hash passed to ECDSA @ OpenZeppelin-style signing.
+     */
+    function getInvoiceAttestationDigest(Invoice calldata invoice, uint256 validBefore) external view returns (bytes32);
+
+    /**
+     * @notice EIP-712 digest the `attestationSigner` must sign for given `ReusableVaultParams` and expiry.
+     */
+    function getVaultAttestationDigest(ReusableVaultParams calldata params, uint256 validBefore)
+        external
+        view
+        returns (bytes32);
 
     /**
      * @notice Whether the gateway is paused.
@@ -231,6 +262,12 @@ interface IKiraPayGateway {
     function setGuardian(address _guardian) external;
 
     /**
+     * @notice Updates the EIP-712 invoice attestation signer.
+     * @param signer New signer address (must not be zero).
+     */
+    function setAttestationSigner(address signer) external;
+
+    /**
      * @notice Pauses all relayer-facing functions. Callable by owner or guardian for fast incident response.
      * @dev Refund functions remain callable while paused.
      */
@@ -258,6 +295,9 @@ interface IKiraPayGateway {
      *                           `swapRoute.tokenOut` must match the buy token (bridgeTokenIn or invoice.toToken).
      *                           Pass router = address(0) to skip swap.
      * @param bridgeExtraData    Bridge-specific parameters forwarded to KiraBridger.
+     * @param attestation        ABI-encoded `(uint256 validBefore, bytes signature)` where `signature` is a 65-byte
+     *                           ECDSA signature over EIP-712 `InvoiceAttestation(invoiceHash, validBefore)` by
+     *                           `attestationSigner`. Require `block.timestamp <= validBefore`.
      */
     function processInvoice(
         Invoice calldata invoice,
@@ -266,15 +306,17 @@ interface IKiraPayGateway {
         PriceData calldata paymentTokenPrice,
         PriceData calldata secondTokenPrice,
         SwapRoute calldata swapRoute,
-        bytes calldata bridgeExtraData
+        bytes calldata bridgeExtraData,
+        bytes calldata attestation
     ) external;
 
     /**
      * @notice DESTINATION CHAIN. Relayer fronts invoice.toAmount of invoice.toToken immediately,
      *         without waiting for bridge settlement. The relayer is repaid at claimInvoice with the bridged funds.
-     * @param invoice  The invoice to fast-finish. Must not be claimed or already fast-finished.
+     * @param invoice      The invoice to fast-finish. Must not be claimed or already fast-finished.
+     * @param attestation  Same encoding as `processInvoice` attestation.
      */
-    function fastFinishInvoice(Invoice calldata invoice) external;
+    function fastFinishInvoice(Invoice calldata invoice, bytes calldata attestation) external;
 
     /**
      * @notice DESTINATION CHAIN. Pulls bridged funds from the invoice vault, then
@@ -285,13 +327,15 @@ interface IKiraPayGateway {
      * @param toTokenPrice         Signed price for invoice.toToken.
      * @param swapRoute            Swap from bridgeToken → toToken; `tokenOut` must be invoice.toToken.
      *                             Pass router = address(0) to skip swap (requires bridgeToken == toToken).
+     * @param attestation          Same encoding as `processInvoice` attestation.
      */
     function claimInvoice(
         Invoice calldata invoice,
         TokenAmount calldata bridgeTokenOut,
         PriceData calldata bridgeTokenOutPrice,
         PriceData calldata toTokenPrice,
-        SwapRoute calldata swapRoute
+        SwapRoute calldata swapRoute,
+        bytes calldata attestation
     ) external;
 
     /**
@@ -328,6 +372,10 @@ interface IKiraPayGateway {
      *                           fee = grossAmount * effectiveBps / 10_000, where effectiveBps is
      *                           routedFeeBps for any path involving a swap or bridge, baseFeeBps otherwise.
      * @param bridgeExtraData    Bridge-specific parameters forwarded to KiraBridger.
+     * @param attestation        ABI-encoded `(uint256 validBefore, bytes signature)` where `signature` is a 65-byte
+     *                           ECDSA signature over EIP-712 `VaultAttestation(paramHash, validBefore)` by
+     *                           `attestationSigner`, with `paramHash = keccak256(abi.encode(params))`.
+     *                           Require `block.timestamp <= validBefore`.
      */
     function processVaultTransfer(
         ReusableVaultParams calldata params,
@@ -338,7 +386,8 @@ interface IKiraPayGateway {
         PriceData calldata paymentTokenPrice,
         PriceData calldata secondTokenPrice,
         SwapRoute calldata swapRoute,
-        bytes calldata bridgeExtraData
+        bytes calldata bridgeExtraData,
+        bytes calldata attestation
     ) external;
 
     /**
@@ -349,13 +398,15 @@ interface IKiraPayGateway {
      * @param amountToDeliver      Amount of params.toToken the relayer delivers now.
      * @param bridgeTokenOutPrice  Signed price for bridgeTokenOut.token.
      * @param toTokenPrice         Signed price for params.toToken.
+     * @param attestation          Same encoding as `processVaultTransfer` attestation.
      */
     function fastFinishVaultTransfer(
         BridgeLandingParams calldata landing,
         ReusableVaultParams calldata params,
         uint256 amountToDeliver,
         PriceData calldata bridgeTokenOutPrice,
-        PriceData calldata toTokenPrice
+        PriceData calldata toTokenPrice,
+        bytes calldata attestation
     ) external;
 
     /**
@@ -367,13 +418,15 @@ interface IKiraPayGateway {
      * @param toTokenPrice         Signed price for params.toToken.
      * @param swapRoute            Swap from bridgeToken → toToken; `tokenOut` must be params.toToken.
      *                             Pass router = address(0) to skip swap (requires bridgeToken == toToken).
+     * @param attestation          Same encoding as `processVaultTransfer` attestation.
      */
     function claimVaultTransfer(
         BridgeLandingParams calldata landing,
         ReusableVaultParams calldata params,
         PriceData calldata bridgeTokenOutPrice,
         PriceData calldata toTokenPrice,
-        SwapRoute calldata swapRoute
+        SwapRoute calldata swapRoute,
+        bytes calldata attestation
     ) external;
 
     /**

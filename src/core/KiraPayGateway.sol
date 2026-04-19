@@ -4,10 +4,13 @@ pragma solidity ^0.8.28;
 import {Ownable} from "openzeppelin-contracts/contracts/access/Ownable.sol";
 import {Clones} from "openzeppelin-contracts/contracts/proxy/Clones.sol";
 import {ReentrancyGuardTransient} from "openzeppelin-contracts/contracts/utils/ReentrancyGuardTransient.sol";
+import {ECDSA} from "openzeppelin-contracts/contracts/utils/cryptography/ECDSA.sol";
+import {EIP712} from "openzeppelin-contracts/contracts/utils/cryptography/EIP712.sol";
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 
 import {IKiraBridger} from "../interfaces/IKiraBridger.sol";
 import {IKiraPayGateway, InvoiceState} from "../interfaces/IKiraPayGateway.sol";
+import {IKiraUserRegistry} from "../interfaces/IKiraUserRegistry.sol";
 import {IKiraPayPricer, PriceData} from "../interfaces/IKiraPayPricer.sol";
 import {IProtocolFeeManager} from "../interfaces/IProtocolFeeManager.sol";
 import {IKiraSwapExecutor} from "../interfaces/IKiraSwapExecutor.sol";
@@ -29,8 +32,18 @@ import "../libraries/KiraPayTypes.sol";
  * tokens to this contract as a standalone transaction. Such tokens can be
  * stolen by anyone. Users should only interact by sending funds to a vault address.
  */
-contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
+contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTransient {
     using KiraGatewayLib for KiraGatewayLib.GatewayConfig;
+
+    /* ================ EIP-712 (attestation) ================ */
+
+    /// @dev keccak256("InvoiceAttestation(bytes32 invoiceHash,uint256 validBefore)")
+    bytes32 private constant INVOICE_ATTESTATION_TYPEHASH =
+        keccak256("InvoiceAttestation(bytes32 invoiceHash,uint256 validBefore)");
+
+    /// @dev keccak256("VaultAttestation(bytes32 paramHash,uint256 validBefore)")
+    bytes32 private constant VAULT_ATTESTATION_TYPEHASH =
+        keccak256("VaultAttestation(bytes32 paramHash,uint256 validBefore)");
 
     /* ================ State ================ */
 
@@ -55,6 +68,11 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
     /// @notice IKiraBridger — routes outbound bridge transfers.
     IKiraBridger public immutable kiraBridger;
     IProtocolFeeManager public immutable protocolFeeManager;
+    /// @notice Registry for onboarded merchants — used to require `UserStatus.Active` on invoice settlement.
+    IKiraUserRegistry public immutable userRegistry;
+
+    /// @notice Address authorised to sign EIP-712 attestations.
+    address public attestationSigner;
 
     /// @notice Default maximum slippage in basis points applied to all swap validations.
     uint256 public defaultSlippageBps;
@@ -100,7 +118,9 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
      * @param _invoiceFactory    IKiraInvoiceFactory — deploys invoice vault clones.
      * @param _vaultFactory      IKiraReusableVaultFactory — deploys reusable vault clones.
      * @param _kiraBridger       IKiraBridger — routes outbound bridge transfers.
-     * @param _defaultSlippageBps  Default maximum slippage in basis points.
+     * @param _userRegistry              Registry used to verify `userId` is active.
+     * @param _attestationSigner  Signs EIP-712 attestations.
+     * @param _defaultSlippageBps        Default maximum slippage in basis points.
      */
     constructor(
         address _owner,
@@ -110,13 +130,17 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
         IKiraReusableVaultFactory _vaultFactory,
         IKiraBridger _kiraBridger,
         IProtocolFeeManager _protocolFeeManager,
+        IKiraUserRegistry _userRegistry,
+        address _attestationSigner,
         uint256 _defaultSlippageBps
-    ) Ownable(_owner) {
+    ) EIP712("KiraPayGateway", "1") Ownable(_owner) {
         require(address(_executor) != address(0), InvalidRecipient());
         require(address(_pricer) != address(0), InvalidRecipient());
         require(address(_invoiceFactory) != address(0), InvalidRecipient());
         require(address(_vaultFactory) != address(0), InvalidRecipient());
         require(address(_kiraBridger) != address(0), InvalidRecipient());
+        require(address(_userRegistry) != address(0), ZeroUserRegistry());
+        require(_attestationSigner != address(0), ZeroAttestationSigner());
         require(_defaultSlippageBps <= 10_000, SlippageTooHigh());
 
         // Deploy the KiraBridgeLanding implementation.
@@ -128,6 +152,8 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
         vaultFactory = _vaultFactory;
         kiraBridger = _kiraBridger;
         protocolFeeManager = _protocolFeeManager;
+        userRegistry = _userRegistry;
+        attestationSigner = _attestationSigner;
         defaultSlippageBps = _defaultSlippageBps;
     }
 
@@ -186,6 +212,13 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
     }
 
     /// @inheritdoc IKiraPayGateway
+    function setAttestationSigner(address signer) external onlyOwner {
+        require(signer != address(0), ZeroAttestationSigner());
+        emit AttestationSignerUpdated(attestationSigner, signer);
+        attestationSigner = signer;
+    }
+
+    /// @inheritdoc IKiraPayGateway
     function pause() external onlyOwnerOrGuardian {
         paused = true;
         emit GatewayPaused(msg.sender);
@@ -207,10 +240,10 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
         PriceData calldata paymentTokenPrice,
         PriceData calldata secondTokenPrice,
         SwapRoute calldata swapRoute,
-        bytes calldata bridgeExtraData
+        bytes calldata bridgeExtraData,
+        bytes calldata attestation
     ) external onlyRelayer whenNotPaused nonReentrant {
-        _validateInvoice(invoice);
-        bytes32 invoiceHash = keccak256(abi.encode(invoice));
+        bytes32 invoiceHash = _validateInvoiceAttestation(invoice, attestation);
         require(invoiceStates[invoiceHash] == InvoiceState.UNSEEN, InvoiceAlreadyProcessed());
         require(!isInvoiceExpired(invoice), InvoiceExpired());
 
@@ -254,11 +287,15 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
     }
 
     /// @inheritdoc IKiraPayGateway
-    function fastFinishInvoice(Invoice calldata invoice) external onlyRelayer whenNotPaused nonReentrant {
-        _validateInvoice(invoice);
+    function fastFinishInvoice(Invoice calldata invoice, bytes calldata attestation)
+        external
+        onlyRelayer
+        whenNotPaused
+        nonReentrant
+    {
+        bytes32 invoiceHash = _validateInvoiceAttestation(invoice, attestation);
         require(invoice.toChainId == block.chainid, WrongChain());
         require(!isInvoiceExpired(invoice), InvoiceExpired());
-        bytes32 invoiceHash = keccak256(abi.encode(invoice));
         require(invoiceStates[invoiceHash] != InvoiceState.COMPLETE, InvoiceAlreadyClaimed());
         require(invoiceFastFinisher[invoiceHash] == address(0), InvoiceAlreadyFastFinished());
 
@@ -280,11 +317,11 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
         TokenAmount calldata bridgeTokenOut,
         PriceData calldata bridgeTokenOutPrice,
         PriceData calldata toTokenPrice,
-        SwapRoute calldata swapRoute
+        SwapRoute calldata swapRoute,
+        bytes calldata attestation
     ) external onlyRelayer whenNotPaused nonReentrant {
-        _validateInvoice(invoice);
+        bytes32 invoiceHash = _validateInvoiceAttestation(invoice, attestation);
         require(invoice.toChainId == block.chainid, WrongChain());
-        bytes32 invoiceHash = keccak256(abi.encode(invoice));
         require(invoiceStates[invoiceHash] != InvoiceState.COMPLETE, InvoiceAlreadyClaimed());
 
         // Set the invoice as complete.
@@ -377,9 +414,10 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
         PriceData calldata paymentTokenPrice,
         PriceData calldata secondTokenPrice,
         SwapRoute calldata swapRoute,
-        bytes calldata bridgeExtraData
+        bytes calldata bridgeExtraData,
+        bytes calldata attestation
     ) external onlyRelayer whenNotPaused nonReentrant {
-        _validateVaultParams(params);
+        _validateVaultAttestation(params, attestation);
         require(paidAmount > 0, ZeroAmount());
         require(!isVaultExpired(params), VaultExpired());
 
@@ -434,9 +472,10 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
         ReusableVaultParams calldata params,
         uint256 amountToDeliver,
         PriceData calldata bridgeTokenOutPrice,
-        PriceData calldata toTokenPrice
+        PriceData calldata toTokenPrice,
+        bytes calldata attestation
     ) external onlyRelayer whenNotPaused nonReentrant {
-        _validateVaultParams(params);
+        _validateVaultAttestation(params, attestation);
         require(params.toChainId == block.chainid, WrongChain());
         (address landingAddr,) = _landingAddress(landing);
         require(!landingClaimed[landingAddr], LandingAlreadyClaimed());
@@ -465,9 +504,10 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
         ReusableVaultParams calldata params,
         PriceData calldata bridgeTokenOutPrice,
         PriceData calldata toTokenPrice,
-        SwapRoute calldata swapRoute
+        SwapRoute calldata swapRoute,
+        bytes calldata attestation
     ) external onlyRelayer whenNotPaused nonReentrant {
-        _validateVaultParams(params);
+        _validateVaultAttestation(params, attestation);
         require(params.toChainId == block.chainid, WrongChain());
         (address landingAddr, bytes32 salt) = _landingAddress(landing);
         require(!landingClaimed[landingAddr], LandingAlreadyClaimed());
@@ -549,7 +589,73 @@ contract KiraPayGateway is IKiraPayGateway, Ownable, ReentrancyGuardTransient {
         return block.timestamp >= params.expiresAt;
     }
 
+    /// @inheritdoc IKiraPayGateway
+    function getInvoiceAttestationDigest(Invoice calldata invoice, uint256 validBefore)
+        external
+        view
+        returns (bytes32)
+    {
+        bytes32 invoiceHash = keccak256(abi.encode(invoice));
+        bytes32 structHash = keccak256(abi.encode(INVOICE_ATTESTATION_TYPEHASH, invoiceHash, validBefore));
+        return _hashTypedDataV4(structHash);
+    }
+
+    /// @inheritdoc IKiraPayGateway
+    function getVaultAttestationDigest(ReusableVaultParams calldata params, uint256 validBefore)
+        external
+        view
+        returns (bytes32)
+    {
+        bytes32 paramHash = keccak256(abi.encode(params));
+        bytes32 structHash = keccak256(abi.encode(VAULT_ATTESTATION_TYPEHASH, paramHash, validBefore));
+        return _hashTypedDataV4(structHash);
+    }
+
     /* ================ Internal functions ================ */
+
+    /**
+     * @notice Relayer invoice paths: EIP-712 attestation, active `userId`, then basic invoice field checks.
+     * @dev Runs before other business logic so relayers cannot settle unsigned invoices.
+     */
+    function _validateInvoiceAttestation(Invoice calldata invoice, bytes calldata attestation)
+        internal
+        view
+        returns (bytes32 invoiceHash)
+    {
+        _validateInvoice(invoice);
+
+        (uint256 validBefore, bytes memory sig) = abi.decode(attestation, (uint256, bytes));
+        require(sig.length == 65, InvalidAttestation());
+        require(block.timestamp <= validBefore, AttestationExpired());
+
+        invoiceHash = keccak256(abi.encode(invoice));
+        bytes32 structHash = keccak256(abi.encode(INVOICE_ATTESTATION_TYPEHASH, invoiceHash, validBefore));
+        bytes32 digest = _hashTypedDataV4(structHash);
+        address recovered = ECDSA.recover(digest, sig);
+        require(recovered == attestationSigner, InvalidAttestation());
+
+        require(userRegistry.isActive(invoice.userId), UserNotActive());
+    }
+
+    /**
+     * @notice Relayer vault paths: EIP-712 attestation, active `userId`, then basic vault field checks.
+     * @dev Runs before other business logic so relayers cannot settle unsigned vault params.
+     */
+    function _validateVaultAttestation(ReusableVaultParams calldata params, bytes calldata attestation) internal view {
+        _validateVaultParams(params);
+
+        (uint256 validBefore, bytes memory sig) = abi.decode(attestation, (uint256, bytes));
+        require(sig.length == 65, InvalidAttestation());
+        require(block.timestamp <= validBefore, AttestationExpired());
+
+        bytes32 paramHash = keccak256(abi.encode(params));
+        bytes32 structHash = keccak256(abi.encode(VAULT_ATTESTATION_TYPEHASH, paramHash, validBefore));
+        bytes32 digest = _hashTypedDataV4(structHash);
+        address recovered = ECDSA.recover(digest, sig);
+        require(recovered == attestationSigner, InvalidAttestation());
+
+        require(userRegistry.isActive(params.userId), UserNotActive());
+    }
 
     /// @notice Snapshot of executor, pricer, bridger, and slippage for `KiraGatewayLib` helpers.
     function _gatewayCfg() private view returns (KiraGatewayLib.GatewayConfig memory cfg) {

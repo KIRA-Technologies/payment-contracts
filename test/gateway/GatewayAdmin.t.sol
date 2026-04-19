@@ -197,7 +197,16 @@ contract GatewayAdminTest is BaseTest {
         TokenAmount memory emptyTA = TokenAmount({token: IERC20(address(0)), amount: 0});
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.ContractPaused.selector);
-        gateway.processInvoice(invoice, usdc, emptyTA, _emptyPriceData(), _emptyPriceData(), _noSwapRoute(), "");
+        gateway.processInvoice(
+            invoice,
+            usdc,
+            emptyTA,
+            _emptyPriceData(),
+            _emptyPriceData(),
+            _noSwapRoute(),
+            "",
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
+        );
     }
 
     function test_paused_fastFinishInvoice_reverts() public {
@@ -207,7 +216,7 @@ contract GatewayAdminTest is BaseTest {
         Invoice memory invoice = _makeInvoice(usdc, 100e6);
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.ContractPaused.selector);
-        gateway.fastFinishInvoice(invoice);
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
     }
 
     function test_paused_claimInvoice_reverts() public {
@@ -218,7 +227,14 @@ contract GatewayAdminTest is BaseTest {
         TokenAmount memory emptyTA = TokenAmount({token: IERC20(address(0)), amount: 0});
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.ContractPaused.selector);
-        gateway.claimInvoice(invoice, emptyTA, _emptyPriceData(), _emptyPriceData(), _noSwapRoute());
+        gateway.claimInvoice(
+            invoice,
+            emptyTA,
+            _emptyPriceData(),
+            _emptyPriceData(),
+            _noSwapRoute(),
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
+        );
     }
 
     function test_paused_refundInvoice_stillWorks() public {
@@ -244,7 +260,16 @@ contract GatewayAdminTest is BaseTest {
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.ContractPaused.selector);
         gateway.processVaultTransfer(
-            params, usdc, 100e6, emptyTA, bytes32(0), _emptyPriceData(), _emptyPriceData(), _noSwapRoute(), ""
+            params,
+            usdc,
+            100e6,
+            emptyTA,
+            bytes32(0),
+            _emptyPriceData(),
+            _emptyPriceData(),
+            _noSwapRoute(),
+            "",
+            _vaultAttestation(params, block.timestamp + 365 days)
         );
     }
 
@@ -357,14 +382,23 @@ contract GatewayAdminTest is BaseTest {
         TokenAmount memory emptyTA = TokenAmount({token: IERC20(address(0)), amount: 0});
         vm.prank(makeAddr("notRelayer"));
         vm.expectRevert(IKiraPayGateway.NotRelayer.selector);
-        gateway.processInvoice(invoice, usdc, emptyTA, _emptyPriceData(), _emptyPriceData(), _noSwapRoute(), "");
+        gateway.processInvoice(
+            invoice,
+            usdc,
+            emptyTA,
+            _emptyPriceData(),
+            _emptyPriceData(),
+            _noSwapRoute(),
+            "",
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
+        );
     }
 
     function test_fastFinishInvoice_notRelayer_reverts() public {
         Invoice memory invoice = _makeInvoice(usdc, 100e6);
         vm.prank(makeAddr("notRelayer"));
         vm.expectRevert(IKiraPayGateway.NotRelayer.selector);
-        gateway.fastFinishInvoice(invoice);
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
     }
 
     function test_processVaultTransfer_notRelayer_reverts() public {
@@ -373,7 +407,16 @@ contract GatewayAdminTest is BaseTest {
         vm.prank(makeAddr("notRelayer"));
         vm.expectRevert(IKiraPayGateway.NotRelayer.selector);
         gateway.processVaultTransfer(
-            params, usdc, 100e6, emptyTA, bytes32(0), _emptyPriceData(), _emptyPriceData(), _noSwapRoute(), ""
+            params,
+            usdc,
+            100e6,
+            emptyTA,
+            bytes32(0),
+            _emptyPriceData(),
+            _emptyPriceData(),
+            _noSwapRoute(),
+            "",
+            _vaultAttestation(params, block.timestamp + 365 days)
         );
     }
 

@@ -122,4 +122,10 @@ interface IKiraUserRegistry {
      * @param userId  User identifier.
      */
     function getUser(bytes32 userId) external view returns (UserData memory);
+
+    /**
+     * @notice Returns true if the user exists and has `UserStatus.Active`.
+     * @param userId  User identifier.
+     */
+    function isActive(bytes32 userId) external view returns (bool);
 }

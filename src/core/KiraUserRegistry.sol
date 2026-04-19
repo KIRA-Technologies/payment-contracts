@@ -126,4 +126,10 @@ contract KiraUserRegistry is IKiraUserRegistry, Ownable {
     function getUser(bytes32 userId) external view onlyOwner returns (UserData memory) {
         return _users[userId];
     }
+
+    /// @inheritdoc IKiraUserRegistry
+    function isActive(bytes32 userId) external view returns (bool) {
+        UserData storage u = _users[userId];
+        return u.userWalletAddr != address(0) && u.status == UserStatus.Active;
+    }
 }

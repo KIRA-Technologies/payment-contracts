@@ -34,7 +34,8 @@ contract InvoiceCrossChainTest is BaseTest {
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
-            ""
+            "",
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
         );
 
         // Source chain: state = PROCESSING
@@ -59,7 +60,8 @@ contract InvoiceCrossChainTest is BaseTest {
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
-            ""
+            "",
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
         );
     }
 
@@ -82,7 +84,14 @@ contract InvoiceCrossChainTest is BaseTest {
 
         vm.prank(RELAYER);
         gateway.processInvoice(
-            invoice, weth, TokenAmount({token: usdc, amount: bridgeOut}), wethPrice, usdcPrice, route, ""
+            invoice,
+            weth,
+            TokenAmount({token: usdc, amount: bridgeOut}),
+            wethPrice,
+            usdcPrice,
+            route,
+            "",
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
         );
 
         assertEq(uint256(gateway.invoiceStates(invoiceHash)), uint256(InvoiceState.PROCESSING));
@@ -104,7 +113,8 @@ contract InvoiceCrossChainTest is BaseTest {
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
-            ""
+            "",
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
         );
 
         // Bridge adapter received the tokens
@@ -125,7 +135,8 @@ contract InvoiceCrossChainTest is BaseTest {
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
-            ""
+            "",
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
         );
     }
 
@@ -145,7 +156,8 @@ contract InvoiceCrossChainTest is BaseTest {
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
-            ""
+            "",
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
         );
     }
 
@@ -162,7 +174,8 @@ contract InvoiceCrossChainTest is BaseTest {
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
-            ""
+            "",
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
         );
 
         _depositToInvoice(invoice, bridgeToken, bridgeAmount);
@@ -176,7 +189,8 @@ contract InvoiceCrossChainTest is BaseTest {
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
-            ""
+            "",
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
         );
     }
 
@@ -212,7 +226,8 @@ contract InvoiceCrossChainTest is BaseTest {
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
-            ""
+            "",
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
         );
 
         // Now simulate bridge refund: re-deposit to vault
@@ -249,7 +264,8 @@ contract InvoiceCrossChainTest is BaseTest {
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
-            ""
+            "",
+            _invoiceAttestation(sameChainInvoice, block.timestamp + 365 days)
         );
 
         vm.warp(sameChainInvoice.expiresAt);
@@ -276,7 +292,12 @@ contract InvoiceCrossChainTest is BaseTest {
 
         vm.prank(RELAYER);
         gateway.claimInvoice(
-            invoice, TokenAmount({token: usdc, amount: toAmount}), _emptyPriceData(), _emptyPriceData(), _noSwapRoute()
+            invoice,
+            TokenAmount({token: usdc, amount: toAmount}),
+            _emptyPriceData(),
+            _emptyPriceData(),
+            _noSwapRoute(),
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
         );
 
         assertEq(usdc.balanceOf(RECIPIENT), recipientBefore + toAmount);
@@ -290,7 +311,7 @@ contract InvoiceCrossChainTest is BaseTest {
 
         // 1. Relayer fast-finishes
         vm.prank(RELAYER);
-        gateway.fastFinishInvoice(invoice);
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
 
         uint256 relayerBefore = usdc.balanceOf(RELAYER);
 
@@ -301,7 +322,12 @@ contract InvoiceCrossChainTest is BaseTest {
         // 3. Claim: repays relayer
         vm.prank(RELAYER);
         gateway.claimInvoice(
-            invoice, TokenAmount({token: usdc, amount: toAmount}), _emptyPriceData(), _emptyPriceData(), _noSwapRoute()
+            invoice,
+            TokenAmount({token: usdc, amount: toAmount}),
+            _emptyPriceData(),
+            _emptyPriceData(),
+            _noSwapRoute(),
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
         );
 
         assertEq(usdc.balanceOf(RELAYER), relayerBefore + toAmount);
@@ -335,7 +361,14 @@ contract InvoiceCrossChainTest is BaseTest {
         uint256 recipientWethBefore = weth.balanceOf(RECIPIENT);
 
         vm.prank(RELAYER);
-        gateway.claimInvoice(invoice, TokenAmount({token: usdc, amount: bridgeAmount}), usdcPrice, wethPrice, route);
+        gateway.claimInvoice(
+            invoice,
+            TokenAmount({token: usdc, amount: bridgeAmount}),
+            usdcPrice,
+            wethPrice,
+            route,
+            _invoiceAttestation(invoice, block.timestamp + 365 days)
+        );
 
         assertGe(weth.balanceOf(RECIPIENT), recipientWethBefore + wethAmount);
     }

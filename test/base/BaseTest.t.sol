@@ -13,6 +13,7 @@ import {KiraInvoiceFactory} from "../../src/core/KiraInvoiceFactory.sol";
 import {KiraReusableVaultFactory} from "../../src/core/KiraReusableVaultFactory.sol";
 import {KiraBridger} from "../../src/core/KiraBridger.sol";
 import {ProtocolFeeManager} from "../../src/core/ProtocolFeeManager.sol";
+import {KiraUserRegistry} from "../../src/core/KiraUserRegistry.sol";
 import {KiraInvoice} from "../../src/core/KiraInvoice.sol";
 import {KiraReusableVault} from "../../src/core/KiraReusableVault.sol";
 import {KiraBridgeLanding} from "../../src/core/KiraBridgeLanding.sol";
@@ -42,8 +43,19 @@ abstract contract BaseTest is Test {
     uint256 internal constant SIGNER_PK = 0xDEADBEEF01234567890ABCDEF;
     address internal SIGNER_ADDR;
 
+    uint256 internal constant ATTESTATION_SIGNER_PK = 0xA1100000000000000000000000000001;
+    address internal ATTESTATION_SIGNER_ADDR;
+
     uint256 internal constant MAX_PRICE_AGE = 5 minutes;
     uint256 internal constant DEFAULT_SLIPPAGE_BPS = 100; // 1%
+
+    /// @dev Must match `KiraPayGateway` `INVOICE_ATTESTATION_TYPEHASH`.
+    bytes32 internal constant INVOICE_ATTESTATION_TYPEHASH =
+        keccak256("InvoiceAttestation(bytes32 invoiceHash,uint256 validBefore)");
+
+    /// @dev Must match `KiraPayGateway` `VAULT_ATTESTATION_TYPEHASH`.
+    bytes32 internal constant VAULT_ATTESTATION_TYPEHASH =
+        keccak256("VaultAttestation(bytes32 paramHash,uint256 validBefore)");
 
     // Prices in USD with 18 decimals
     uint256 internal constant USDC_PRICE = 1e18; // $1.00
@@ -73,6 +85,7 @@ abstract contract BaseTest is Test {
     KiraReusableVaultFactory internal vaultFactory;
     KiraBridger internal kiraBridger;
     ProtocolFeeManager internal feeManager;
+    KiraUserRegistry internal userRegistry;
 
     /* ================ Mocks ================ */
 
@@ -87,6 +100,7 @@ abstract contract BaseTest is Test {
 
     function setUp() public virtual {
         SIGNER_ADDR = vm.addr(SIGNER_PK);
+        ATTESTATION_SIGNER_ADDR = vm.addr(ATTESTATION_SIGNER_PK);
 
         // -------------------------------------------------------
         // Deploy mock tokens
@@ -101,16 +115,18 @@ abstract contract BaseTest is Test {
         //
         // Deploy order:
         //   nonce+0: feeManager
-        //   nonce+1: pricer
-        //   nonce+2: executor
-        //   nonce+3: kiraBridger
-        //   nonce+4: invoiceFactory
-        //   nonce+5: vaultFactory
-        //   nonce+6: gateway
+        //   nonce+1: userRegistry
+        //   nonce+2: pricer
+        //   nonce+3: executor
+        //   nonce+4: kiraBridger
+        //   nonce+5: invoiceFactory
+        //   nonce+6: vaultFactory
+        //   nonce+7: gateway
         // -------------------------------------------------------
         uint256 deployerNonce = vm.getNonce(address(this));
         feeManager = new ProtocolFeeManager(OWNER, FEE_COLLECTOR);
-        address predictedGateway = vm.computeCreateAddress(address(this), deployerNonce + 6);
+        userRegistry = new KiraUserRegistry(OWNER, IProtocolFeeManager(address(feeManager)));
+        address predictedGateway = vm.computeCreateAddress(address(this), deployerNonce + 7);
 
         pricer = new KiraPayPricer(SIGNER_ADDR, MAX_PRICE_AGE);
         executor = new KiraSwapExecutor(predictedGateway, IProtocolFeeManager(address(feeManager)), OWNER);
@@ -118,9 +134,23 @@ abstract contract BaseTest is Test {
         invoiceFactory = new KiraInvoiceFactory(predictedGateway);
         vaultFactory = new KiraReusableVaultFactory(predictedGateway);
         gateway = new KiraPayGateway(
-            OWNER, executor, pricer, invoiceFactory, vaultFactory, kiraBridger, feeManager, DEFAULT_SLIPPAGE_BPS
+            OWNER,
+            executor,
+            pricer,
+            invoiceFactory,
+            vaultFactory,
+            kiraBridger,
+            feeManager,
+            userRegistry,
+            ATTESTATION_SIGNER_ADDR,
+            DEFAULT_SLIPPAGE_BPS
         );
         assertEq(address(gateway), predictedGateway, "Gateway address prediction mismatch");
+
+        vm.startPrank(OWNER);
+        feeManager.setRegistrar(address(userRegistry));
+        userRegistry.addUser(USER_ID, PAYER, RECIPIENT, address(usdc), block.chainid, 0, 0);
+        vm.stopPrank();
 
         // -------------------------------------------------------
         // Deploy mock periphery
@@ -399,5 +429,61 @@ abstract contract BaseTest is Test {
     /// @notice Zero-value price data (for no-swap paths where pricer is not called).
     function _emptyPriceData() internal pure returns (PriceData memory) {
         return PriceData({token: address(0), priceUsd: 0, timestamp: 0, signature: ""});
+    }
+
+    /// @notice EIP-712 invoice attestation for `processInvoice` / `fastFinishInvoice` / `claimInvoice`.
+    /// @dev Digest computed locally to avoid an external call to `gateway.getInvoiceAttestationDigest`.
+    ///      An external call here would consume `vm.prank` before the gateway function call.
+    ///      Domain params ("KiraPayGateway", "1") must stay in sync with the gateway constructor.
+    function _invoiceAttestation(Invoice memory invoice, uint256 validBefore) internal view returns (bytes memory) {
+        bytes32 digest = _invoiceAttestationDigest(invoice, validBefore);
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(ATTESTATION_SIGNER_PK, digest);
+        return abi.encode(validBefore, abi.encodePacked(r, s, v));
+    }
+
+    function _invoiceAttestationDigest(Invoice memory invoice, uint256 validBefore) internal view returns (bytes32) {
+        bytes32 invoiceHash = keccak256(abi.encode(invoice));
+        bytes32 structHash = keccak256(abi.encode(INVOICE_ATTESTATION_TYPEHASH, invoiceHash, validBefore));
+        bytes32 domainSeparator = keccak256(
+            abi.encode(
+                keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"),
+                keccak256(bytes("KiraPayGateway")),
+                keccak256(bytes("1")),
+                block.chainid,
+                address(gateway)
+            )
+        );
+        return MessageHashUtils.toTypedDataHash(domainSeparator, structHash);
+    }
+
+    /// @notice EIP-712 vault attestation for `processVaultTransfer` / `fastFinishVaultTransfer` / `claimVaultTransfer`.
+    /// @dev Same prank-consumption constraint as `_invoiceAttestation` — digest computed locally.
+    function _vaultAttestation(ReusableVaultParams memory params, uint256 validBefore)
+        internal
+        view
+        returns (bytes memory)
+    {
+        bytes32 digest = _vaultAttestationDigest(params, validBefore);
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(ATTESTATION_SIGNER_PK, digest);
+        return abi.encode(validBefore, abi.encodePacked(r, s, v));
+    }
+
+    function _vaultAttestationDigest(ReusableVaultParams memory params, uint256 validBefore)
+        internal
+        view
+        returns (bytes32)
+    {
+        bytes32 paramHash = keccak256(abi.encode(params));
+        bytes32 structHash = keccak256(abi.encode(VAULT_ATTESTATION_TYPEHASH, paramHash, validBefore));
+        bytes32 domainSeparator = keccak256(
+            abi.encode(
+                keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"),
+                keccak256(bytes("KiraPayGateway")),
+                keccak256(bytes("1")),
+                block.chainid,
+                address(gateway)
+            )
+        );
+        return MessageHashUtils.toTypedDataHash(domainSeparator, structHash);
     }
 }

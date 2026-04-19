@@ -36,7 +36,8 @@ contract VaultSameChainTest is BaseTest {
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
-            ""
+            "",
+            _vaultAttestation(params, block.timestamp + 365 days)
         );
 
         assertEq(usdc.balanceOf(RECIPIENT), recipientBefore + paidAmount);
@@ -59,7 +60,8 @@ contract VaultSameChainTest is BaseTest {
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
-            ""
+            "",
+            _vaultAttestation(params, block.timestamp + 365 days)
         );
 
         // Second transfer with a new deposit — must use a distinct relaySalt.
@@ -75,7 +77,8 @@ contract VaultSameChainTest is BaseTest {
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
-            ""
+            "",
+            _vaultAttestation(params, block.timestamp + 365 days)
         );
 
         assertEq(usdc.balanceOf(RECIPIENT), recipientBefore + paidAmount);
@@ -108,7 +111,8 @@ contract VaultSameChainTest is BaseTest {
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
-            ""
+            "",
+            _vaultAttestation(params, block.timestamp + 365 days)
         );
 
         assertEq(RECIPIENT.balance, recipientBefore + paidAmount);
@@ -148,7 +152,8 @@ contract VaultSameChainTest is BaseTest {
             usdcPrice,
             wethPrice,
             route,
-            ""
+            "",
+            _vaultAttestation(params, block.timestamp + 365 days)
         );
 
         assertGe(weth.balanceOf(RECIPIENT), recipientWethBefore + wethOut);
@@ -183,7 +188,8 @@ contract VaultSameChainTest is BaseTest {
             usdcPrice,
             wethPrice,
             route,
-            ""
+            "",
+            _vaultAttestation(params, block.timestamp + 365 days)
         );
     }
 
@@ -216,7 +222,8 @@ contract VaultSameChainTest is BaseTest {
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
-            ""
+            "",
+            _vaultAttestation(params, block.timestamp + 365 days)
         );
 
         assertEq(usdc.balanceOf(address(mockHandler)), paidAmount);
@@ -238,7 +245,8 @@ contract VaultSameChainTest is BaseTest {
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
-            ""
+            "",
+            _vaultAttestation(params, block.timestamp + 365 days)
         );
     }
 
@@ -256,7 +264,8 @@ contract VaultSameChainTest is BaseTest {
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
-            ""
+            "",
+            _vaultAttestation(params, block.timestamp + 365 days)
         );
     }
 
@@ -275,7 +284,8 @@ contract VaultSameChainTest is BaseTest {
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
-            ""
+            "",
+            _vaultAttestation(params, block.timestamp + 365 days)
         );
     }
 
@@ -294,7 +304,8 @@ contract VaultSameChainTest is BaseTest {
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
-            ""
+            "",
+            _vaultAttestation(params, block.timestamp + 365 days)
         );
     }
 
@@ -314,7 +325,8 @@ contract VaultSameChainTest is BaseTest {
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
-            ""
+            "",
+            _vaultAttestation(params, block.timestamp + 365 days)
         );
     }
 
@@ -334,7 +346,8 @@ contract VaultSameChainTest is BaseTest {
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
-            ""
+            "",
+            _vaultAttestation(params, block.timestamp + 365 days)
         );
     }
 
@@ -458,7 +471,8 @@ contract VaultSameChainTest is BaseTest {
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
-            ""
+            "",
+            _vaultAttestation(params, block.timestamp + 365 days)
         );
 
         assertEq(usdc.balanceOf(RECIPIENT), recipientBefore + expectedNet);
@@ -502,7 +516,8 @@ contract VaultSameChainTest is BaseTest {
             usdcPrice,
             wethPrice,
             route,
-            ""
+            "",
+            _vaultAttestation(params, block.timestamp + 365 days)
         );
 
         assertEq(weth.balanceOf(address(feeManager)), collectorBefore + expectedFee);
@@ -528,7 +543,8 @@ contract VaultSameChainTest is BaseTest {
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
-            ""
+            "",
+            _vaultAttestation(params, block.timestamp + 365 days)
         );
 
         assertEq(usdc.balanceOf(RECIPIENT), recipientBefore + amount);
