@@ -4,7 +4,6 @@ pragma solidity ^0.8.28;
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 
 import {IKiraPayGateway} from "../../src/interfaces/IKiraPayGateway.sol";
-import {FeeConfig} from "../../src/interfaces/IProtocolFeeManager.sol";
 import {ReusableVaultParams, SwapRoute} from "../../src/libraries/KiraPayTypes.sol";
 import {TokenAmount} from "../../src/libraries/TokenUtils.sol";
 import {PriceData} from "../../src/interfaces/IKiraPayPricer.sol";

@@ -421,8 +421,16 @@ library KiraGatewayLib {
         IERC20 bridgeToken,
         uint256 bridgeAmount,
         uint256 sourceChainId
-    ) public pure returns (bytes32) {
-        return keccak256(abi.encode(vaultAddr, relaySalt, bridgeToken, bridgeAmount, sourceChainId));
+    ) public pure returns (bytes32 salt) {
+        assembly ("memory-safe") {
+            let ptr := mload(0x40)
+            mstore(ptr, vaultAddr)
+            mstore(add(ptr, 0x20), relaySalt)
+            mstore(add(ptr, 0x40), bridgeToken)
+            mstore(add(ptr, 0x60), bridgeAmount)
+            mstore(add(ptr, 0x80), sourceChainId)
+            salt := keccak256(ptr, 0xa0)
+        }
     }
 
     function landingAddressFromSalt(address impl, bytes32 salt) public view returns (address) {

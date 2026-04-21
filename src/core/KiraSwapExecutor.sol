@@ -7,7 +7,7 @@ import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 import {IProtocolFeeManager} from "../interfaces/IProtocolFeeManager.sol";
 import {IKiraSwapExecutor} from "../interfaces/IKiraSwapExecutor.sol";
 import {SwapRoute} from "../libraries/KiraPayTypes.sol";
-import {TokenUtils, TokenAmount} from "../libraries/TokenUtils.sol";
+import {TokenUtils} from "../libraries/TokenUtils.sol";
 
 /**
  * @author KIRA Technologies Limited
@@ -30,7 +30,7 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
 
     /// Payment handlers that executeFinalCall() is permitted to call.
     mapping(address => bool) public approvedHandlers;
-    IProtocolFeeManager public immutable protocolFeeManager;
+    IProtocolFeeManager private immutable PROTOCOL_FEE_MANAGER;
 
     /* ================ Constructor ================ */
 
@@ -41,14 +41,22 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
     constructor(address _gateway, IProtocolFeeManager _protocolFeeManager, address _owner) Ownable(_owner) {
         require(_gateway != address(0), ZeroGateway());
         GATEWAY = _gateway;
-        protocolFeeManager = _protocolFeeManager;
+        PROTOCOL_FEE_MANAGER = _protocolFeeManager;
+    }
+
+    function protocolFeeManager() external view returns (IProtocolFeeManager) {
+        return PROTOCOL_FEE_MANAGER;
     }
 
     /* ================ Modifiers ================ */
 
     modifier onlyGateway() {
-        require(msg.sender == GATEWAY, NotGateway());
+        _onlyGateway();
         _;
+    }
+
+    function _onlyGateway() internal view {
+        require(msg.sender == GATEWAY, NotGateway());
     }
 
     /* ================ Admin — whitelist ================ */
@@ -202,10 +210,10 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
 
     /// @notice Collects the protocol fee from the executor.
     function _collectFeeFromExecutor(IERC20 token, uint256 baseAmount, bytes32 userId) internal returns (uint256 fee) {
-        if (address(protocolFeeManager) == address(0)) return 0;
-        fee = protocolFeeManager.computeFee(baseAmount, true, userId);
+        if (address(PROTOCOL_FEE_MANAGER) == address(0)) return 0;
+        fee = PROTOCOL_FEE_MANAGER.computeFee(baseAmount, true, userId);
         if (fee == 0) return 0;
-        TokenUtils.transfer(token, payable(address(protocolFeeManager)), fee);
+        TokenUtils.transfer(token, payable(address(PROTOCOL_FEE_MANAGER)), fee);
     }
 
     /// @notice Accept native token (ETH) deposits.

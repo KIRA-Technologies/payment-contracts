@@ -194,13 +194,13 @@ contract GatewayAdminTest is BaseTest {
         gateway.pause();
 
         Invoice memory invoice = _makeInvoice(usdc, 100e6);
-        TokenAmount memory emptyTA = TokenAmount({token: IERC20(address(0)), amount: 0});
+        TokenAmount memory emptyTa = TokenAmount({token: IERC20(address(0)), amount: 0});
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.ContractPaused.selector);
         gateway.processInvoice(
             invoice,
             usdc,
-            emptyTA,
+            emptyTa,
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
@@ -224,12 +224,12 @@ contract GatewayAdminTest is BaseTest {
         gateway.pause();
 
         Invoice memory invoice = _makeInvoice(usdc, 100e6);
-        TokenAmount memory emptyTA = TokenAmount({token: IERC20(address(0)), amount: 0});
+        TokenAmount memory emptyTa = TokenAmount({token: IERC20(address(0)), amount: 0});
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.ContractPaused.selector);
         gateway.claimInvoice(
             invoice,
-            emptyTA,
+            emptyTa,
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
@@ -256,14 +256,14 @@ contract GatewayAdminTest is BaseTest {
         gateway.pause();
 
         ReusableVaultParams memory params = _makeVaultParams(usdc);
-        TokenAmount memory emptyTA = TokenAmount({token: IERC20(address(0)), amount: 0});
+        TokenAmount memory emptyTa = TokenAmount({token: IERC20(address(0)), amount: 0});
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.ContractPaused.selector);
         gateway.processVaultTransfer(
             params,
             usdc,
             100e6,
-            emptyTA,
+            emptyTa,
             bytes32(0),
             _emptyPriceData(),
             _emptyPriceData(),
@@ -379,13 +379,13 @@ contract GatewayAdminTest is BaseTest {
 
     function test_processInvoice_notRelayer_reverts() public {
         Invoice memory invoice = _makeInvoice(usdc, 100e6);
-        TokenAmount memory emptyTA = TokenAmount({token: IERC20(address(0)), amount: 0});
+        TokenAmount memory emptyTa = TokenAmount({token: IERC20(address(0)), amount: 0});
         vm.prank(makeAddr("notRelayer"));
         vm.expectRevert(IKiraPayGateway.NotRelayer.selector);
         gateway.processInvoice(
             invoice,
             usdc,
-            emptyTA,
+            emptyTa,
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),
@@ -403,14 +403,14 @@ contract GatewayAdminTest is BaseTest {
 
     function test_processVaultTransfer_notRelayer_reverts() public {
         ReusableVaultParams memory params = _makeVaultParams(usdc);
-        TokenAmount memory emptyTA = TokenAmount({token: IERC20(address(0)), amount: 0});
+        TokenAmount memory emptyTa = TokenAmount({token: IERC20(address(0)), amount: 0});
         vm.prank(makeAddr("notRelayer"));
         vm.expectRevert(IKiraPayGateway.NotRelayer.selector);
         gateway.processVaultTransfer(
             params,
             usdc,
             100e6,
-            emptyTA,
+            emptyTa,
             bytes32(0),
             _emptyPriceData(),
             _emptyPriceData(),

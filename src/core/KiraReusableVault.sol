@@ -37,8 +37,12 @@ contract KiraReusableVault is IKiraReusableVault {
     /* ================ Modifiers ================ */
 
     modifier onlyGateway() {
-        require(msg.sender == gateway, NotGateway());
+        _onlyGateway();
         _;
+    }
+
+    function _onlyGateway() internal view {
+        require(msg.sender == gateway, NotGateway());
     }
 
     /* ================ Gateway — sweep ================ */

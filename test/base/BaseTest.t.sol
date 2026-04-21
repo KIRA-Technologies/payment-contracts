@@ -14,22 +14,16 @@ import {KiraReusableVaultFactory} from "../../src/core/KiraReusableVaultFactory.
 import {KiraBridger} from "../../src/core/KiraBridger.sol";
 import {ProtocolFeeManager} from "../../src/core/ProtocolFeeManager.sol";
 import {KiraUserRegistry} from "../../src/core/KiraUserRegistry.sol";
-import {KiraInvoice} from "../../src/core/KiraInvoice.sol";
-import {KiraReusableVault} from "../../src/core/KiraReusableVault.sol";
-import {KiraBridgeLanding} from "../../src/core/KiraBridgeLanding.sol";
 
-import {IKiraPayGateway, InvoiceState} from "../../src/interfaces/IKiraPayGateway.sol";
-import {IProtocolFeeManager, FeeConfig} from "../../src/interfaces/IProtocolFeeManager.sol";
-import {IKiraSwapExecutor} from "../../src/interfaces/IKiraSwapExecutor.sol";
-import {IKiraPayPricer, PriceData} from "../../src/interfaces/IKiraPayPricer.sol";
-import {IKiraBridger} from "../../src/interfaces/IKiraBridger.sol";
+import {IProtocolFeeManager} from "../../src/interfaces/IProtocolFeeManager.sol";
+import {PriceData} from "../../src/interfaces/IKiraPayPricer.sol";
 
 import {Invoice, ReusableVaultParams, SwapRoute, BridgeLandingParams} from "../../src/libraries/KiraPayTypes.sol";
 import {TokenAmount} from "../../src/libraries/TokenUtils.sol";
 
 import {ERC1967Proxy} from "openzeppelin-contracts/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 
-import {MockERC20, MockSwapRouter, MockBridgeAdapter, MockPaymentHandler, MockPricer} from "./MockContracts.sol";
+import {MockERC20, MockSwapRouter, MockBridgeAdapter, MockPaymentHandler} from "./MockContracts.sol";
 
 /// @notice Base test contract. Deploys the full Kira stack with mock dependencies.
 /// All test files should inherit from this contract.
@@ -43,10 +37,10 @@ abstract contract BaseTest is Test {
     /* ================ Constants ================ */
 
     uint256 internal constant SIGNER_PK = 0xDEADBEEF01234567890ABCDEF;
-    address internal SIGNER_ADDR;
+    address internal signerAddr;
 
     uint256 internal constant ATTESTATION_SIGNER_PK = 0xA1100000000000000000000000000001;
-    address internal ATTESTATION_SIGNER_ADDR;
+    address internal attestationSignerAddr;
 
     uint256 internal constant MAX_PRICE_AGE = 5 minutes;
     uint256 internal constant DEFAULT_SLIPPAGE_BPS = 100; // 1%
@@ -101,8 +95,8 @@ abstract contract BaseTest is Test {
     /* ================ Setup ================ */
 
     function setUp() public virtual {
-        SIGNER_ADDR = vm.addr(SIGNER_PK);
-        ATTESTATION_SIGNER_ADDR = vm.addr(ATTESTATION_SIGNER_PK);
+        signerAddr = vm.addr(SIGNER_PK);
+        attestationSignerAddr = vm.addr(ATTESTATION_SIGNER_PK);
 
         // -------------------------------------------------------
         // Deploy mock tokens
@@ -137,7 +131,7 @@ abstract contract BaseTest is Test {
         }
         address predictedGateway = vm.computeCreateAddress(address(this), deployerNonce + 8);
 
-        pricer = new KiraPayPricer(SIGNER_ADDR, MAX_PRICE_AGE);
+        pricer = new KiraPayPricer(signerAddr, MAX_PRICE_AGE);
         executor = new KiraSwapExecutor(predictedGateway, IProtocolFeeManager(address(feeManager)), OWNER);
         kiraBridger = new KiraBridger(predictedGateway, OWNER);
         invoiceFactory = new KiraInvoiceFactory(predictedGateway);
@@ -151,7 +145,7 @@ abstract contract BaseTest is Test {
             kiraBridger,
             feeManager,
             userRegistry,
-            ATTESTATION_SIGNER_ADDR,
+            attestationSignerAddr,
             DEFAULT_SLIPPAGE_BPS
         );
         assertEq(address(gateway), predictedGateway, "Gateway address prediction mismatch");

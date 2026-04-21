@@ -34,8 +34,12 @@ contract KiraBridgeLanding is IKiraBridgeLanding {
     /* ================ Modifiers ================ */
 
     modifier onlyGateway() {
-        require(msg.sender == GATEWAY, NotGateway());
+        _onlyGateway();
         _;
+    }
+
+    function _onlyGateway() internal view {
+        require(msg.sender == GATEWAY, NotGateway());
     }
 
     /* ================ Gateway — pull ================ */

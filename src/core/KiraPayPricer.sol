@@ -20,37 +20,40 @@ contract KiraPayPricer is IKiraPayPricer {
     /* ================ State ================ */
 
     /// @notice The trusted signer address that signs price data
-    address public immutable trustedSigner;
+    address public immutable TRUSTED_SIGNER;
 
     /// @notice Maximum age of price data in seconds before it's considered stale
-    uint256 public immutable maxPriceAge;
+    uint256 public immutable MAX_PRICE_AGE;
 
     constructor(address _trustedSigner, uint256 _maxPriceAge) {
         require(_trustedSigner != address(0), ZeroSigner());
         require(_maxPriceAge > 0, InvalidMaxPriceAge());
-        trustedSigner = _trustedSigner;
-        maxPriceAge = _maxPriceAge;
+        TRUSTED_SIGNER = _trustedSigner;
+        MAX_PRICE_AGE = _maxPriceAge;
     }
 
     /// @inheritdoc IKiraPayPricer
     function validatePrice(PriceData calldata priceData) external view returns (bool) {
-        // Check that the price is not stale
-        if (block.timestamp > priceData.timestamp + maxPriceAge) {
+        if (block.timestamp > priceData.timestamp + MAX_PRICE_AGE) {
             return false;
         }
 
-        // Create the message hash from the price data.
-        bytes32 messageHash = keccak256(
-            abi.encodePacked(address(this), priceData.token, priceData.priceUsd, priceData.timestamp, block.chainid)
-        );
+        address _token = priceData.token;
+        uint256 _priceUsd = priceData.priceUsd;
+        uint256 _timestamp = priceData.timestamp;
+        bytes32 messageHash;
+        assembly ("memory-safe") {
+            let ptr := mload(0x40)
+            mstore(ptr, shl(96, address()))
+            mstore(add(ptr, 0x14), shl(96, _token))
+            mstore(add(ptr, 0x28), _priceUsd)
+            mstore(add(ptr, 0x48), _timestamp)
+            mstore(add(ptr, 0x68), chainid())
+            messageHash := keccak256(ptr, 0x88)
+        }
 
-        // Convert to Ethereum signed message hash (EIP-191)
         bytes32 ethSignedMessageHash = messageHash.toEthSignedMessageHash();
-
-        // Recover the signer from the signature
         address recoveredSigner = ethSignedMessageHash.recover(priceData.signature);
-
-        // Verify the recovered signer matches the trusted signer
-        return recoveredSigner == trustedSigner;
+        return recoveredSigner == TRUSTED_SIGNER;
     }
 }

@@ -21,7 +21,7 @@ import {IKiraReusableVaultFactory} from "../interfaces/IKiraReusableVaultFactory
 import {KiraBridgeLanding} from "./KiraBridgeLanding.sol";
 import {KiraGatewayLib} from "../libraries/KiraGatewayLib.sol";
 import {TokenUtils, TokenAmount} from "../libraries/TokenUtils.sol";
-import "../libraries/KiraPayTypes.sol";
+import {Invoice, ReusableVaultParams, SwapRoute, BridgeLandingParams} from "../libraries/KiraPayTypes.sol";
 
 /**
  * @author KIRA Technologies Limited
@@ -55,19 +55,15 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
 
     // --- Contracts ---
 
-    /// @notice KiraSwapExecutor — handles swaps and final-call delivery.
-    IKiraSwapExecutor public immutable executor;
+    IKiraSwapExecutor private immutable EXECUTOR;
+    IKiraInvoiceFactory private immutable INVOICE_FACTORY;
+    IKiraReusableVaultFactory private immutable VAULT_FACTORY;
+    IKiraBridger private immutable KIRA_BRIDGER;
+    IProtocolFeeManager private immutable PROTOCOL_FEE_MANAGER;
+    IKiraUserRegistry private immutable USER_REGISTRY;
+
     /// @notice IKiraPayPricer — validates signed price data.
     IKiraPayPricer public pricer;
-    /// @notice IKiraInvoiceFactory — deploys invoice vault clones.
-    IKiraInvoiceFactory public immutable invoiceFactory;
-    /// @notice IKiraReusableVaultFactory — deploys reusable vault clones.
-    IKiraReusableVaultFactory public immutable vaultFactory;
-    /// @notice IKiraBridger — routes outbound bridge transfers.
-    IKiraBridger public immutable kiraBridger;
-    IProtocolFeeManager public immutable protocolFeeManager;
-    /// @notice Registry for onboarded users.
-    IKiraUserRegistry public immutable userRegistry;
 
     /// @notice Address authorised to sign EIP-712 attestations.
     address public attestationSigner;
@@ -144,13 +140,13 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         // Deploy the KiraBridgeLanding implementation.
         BRIDGE_LANDING_IMPL = address(new KiraBridgeLanding());
 
-        executor = _executor;
+        EXECUTOR = _executor;
+        INVOICE_FACTORY = _invoiceFactory;
+        VAULT_FACTORY = _vaultFactory;
+        KIRA_BRIDGER = _kiraBridger;
+        PROTOCOL_FEE_MANAGER = _protocolFeeManager;
+        USER_REGISTRY = _userRegistry;
         pricer = _pricer;
-        invoiceFactory = _invoiceFactory;
-        vaultFactory = _vaultFactory;
-        kiraBridger = _kiraBridger;
-        protocolFeeManager = _protocolFeeManager;
-        userRegistry = _userRegistry;
         attestationSigner = _attestationSigner;
         defaultSlippageBps = _defaultSlippageBps;
     }
@@ -228,6 +224,32 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         emit GatewayUnpaused(msg.sender);
     }
 
+    /* ================ View — immutables ================ */
+
+    function executor() external view returns (IKiraSwapExecutor) {
+        return EXECUTOR;
+    }
+
+    function invoiceFactory() external view returns (IKiraInvoiceFactory) {
+        return INVOICE_FACTORY;
+    }
+
+    function vaultFactory() external view returns (IKiraReusableVaultFactory) {
+        return VAULT_FACTORY;
+    }
+
+    function kiraBridger() external view returns (IKiraBridger) {
+        return KIRA_BRIDGER;
+    }
+
+    function protocolFeeManager() external view returns (IProtocolFeeManager) {
+        return PROTOCOL_FEE_MANAGER;
+    }
+
+    function userRegistry() external view returns (IKiraUserRegistry) {
+        return USER_REGISTRY;
+    }
+
     /* ================ Invoice flow ================ */
 
     /// @inheritdoc IKiraPayGateway
@@ -247,7 +269,7 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         require(!isInvoiceExpired(invoice), InvoiceExpired());
 
         // Deploy invoice if not yet deployed; sweep payment token to gateway.
-        IKiraInvoice invoiceVault = invoiceFactory.createInvoice(invoice);
+        IKiraInvoice invoiceVault = INVOICE_FACTORY.createInvoice(invoice);
         uint256 availableAmount = invoiceVault.sweep(invoice, paymentToken, payable(address(this)));
         require(availableAmount > 0, ZeroAmount());
 
@@ -346,7 +368,7 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         invoiceStates[invoiceHash] = InvoiceState.COMPLETE;
 
         // Deploy vault if not yet deployed; sweep bridged token to gateway.
-        IKiraInvoice invoiceVault = invoiceFactory.createInvoice(invoice);
+        IKiraInvoice invoiceVault = INVOICE_FACTORY.createInvoice(invoice);
         uint256 availableAmount = invoiceVault.sweep(invoice, bridgeTokenOut.token, payable(address(this)));
         require(availableAmount > 0, NothingToClaim());
 
@@ -385,7 +407,7 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
             require(invoiceStates[invoiceHash] == InvoiceState.UNSEEN, InvoiceAlreadyProcessed());
         }
 
-        IKiraInvoice invoiceVault = invoiceFactory.createInvoice(invoice);
+        IKiraInvoice invoiceVault = INVOICE_FACTORY.createInvoice(invoice);
         invoiceVault.sweep(invoice, token, payable(invoice.refundAddress));
 
         emit InvoiceRefunded(invoiceHash, invoice.refundAddress);
@@ -412,7 +434,7 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         require(!isVaultExpired(params), VaultExpired());
 
         // Deploy vault if not yet deployed
-        IKiraReusableVault reusableVault = vaultFactory.createReusableVault(params);
+        IKiraReusableVault reusableVault = VAULT_FACTORY.createReusableVault(params);
         address vaultAddr = address(reusableVault);
 
         // Compute landing address and guard against landing replay.
@@ -556,7 +578,7 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         require(isVaultExpired(params), VaultNotExpired());
 
         // Deploy vault if not yet deployed.
-        IKiraReusableVault reusableVault = vaultFactory.createReusableVault(params);
+        IKiraReusableVault reusableVault = VAULT_FACTORY.createReusableVault(params);
         address vaultAddr = address(reusableVault);
 
         // Sweep the tokens from the vault.
@@ -587,7 +609,15 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         returns (bytes32)
     {
         bytes32 invoiceHash = keccak256(abi.encode(invoice));
-        bytes32 structHash = keccak256(abi.encode(INVOICE_ATTESTATION_TYPEHASH, invoiceHash, validBefore));
+        bytes32 th = INVOICE_ATTESTATION_TYPEHASH;
+        bytes32 structHash;
+        assembly ("memory-safe") {
+            let ptr := mload(0x40)
+            mstore(ptr, th)
+            mstore(add(ptr, 0x20), invoiceHash)
+            mstore(add(ptr, 0x40), validBefore)
+            structHash := keccak256(ptr, 0x60)
+        }
         return _hashTypedDataV4(structHash);
     }
 
@@ -598,7 +628,15 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         returns (bytes32)
     {
         bytes32 paramHash = keccak256(abi.encode(params));
-        bytes32 structHash = keccak256(abi.encode(VAULT_ATTESTATION_TYPEHASH, paramHash, validBefore));
+        bytes32 th = VAULT_ATTESTATION_TYPEHASH;
+        bytes32 structHash;
+        assembly ("memory-safe") {
+            let ptr := mload(0x40)
+            mstore(ptr, th)
+            mstore(add(ptr, 0x20), paramHash)
+            mstore(add(ptr, 0x40), validBefore)
+            structHash := keccak256(ptr, 0x60)
+        }
         return _hashTypedDataV4(structHash);
     }
 
@@ -639,16 +677,24 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
     ) private view {
         require(sig.length == 65, InvalidAttestation());
         require(block.timestamp <= validBefore, AttestationExpired());
-        bytes32 digest = _hashTypedDataV4(keccak256(abi.encode(typeHash, entityHash, validBefore)));
-        KiraGatewayLib.verifyAttestation(digest, sig, attestationSigner, userRegistry, userId);
+        bytes32 structHash;
+        assembly ("memory-safe") {
+            let ptr := mload(0x40)
+            mstore(ptr, typeHash)
+            mstore(add(ptr, 0x20), entityHash)
+            mstore(add(ptr, 0x40), validBefore)
+            structHash := keccak256(ptr, 0x60)
+        }
+        bytes32 digest = _hashTypedDataV4(structHash);
+        KiraGatewayLib.verifyAttestation(digest, sig, attestationSigner, USER_REGISTRY, userId);
     }
 
     /// @notice Snapshot of executor, pricer, bridger, and slippage for `KiraGatewayLib` helpers.
     function _gatewayCfg() private view returns (KiraGatewayLib.GatewayConfig memory cfg) {
-        cfg.executor = executor;
+        cfg.executor = EXECUTOR;
         cfg.pricer = pricer;
-        cfg.kiraBridger = kiraBridger;
-        cfg.feeManager = protocolFeeManager;
+        cfg.kiraBridger = KIRA_BRIDGER;
+        cfg.feeManager = PROTOCOL_FEE_MANAGER;
         cfg.defaultSlippageBps = defaultSlippageBps;
     }
 

@@ -4,13 +4,12 @@ pragma solidity ^0.8.28;
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 
 import {IKiraPayGateway, InvoiceState} from "../../src/interfaces/IKiraPayGateway.sol";
-import {FeeConfig} from "../../src/interfaces/IProtocolFeeManager.sol";
 import {Invoice, SwapRoute} from "../../src/libraries/KiraPayTypes.sol";
 import {TokenAmount} from "../../src/libraries/TokenUtils.sol";
 import {PriceData} from "../../src/interfaces/IKiraPayPricer.sol";
 
 import {BaseTest} from "../base/BaseTest.t.sol";
-import {MockPaymentHandler, MockSwapRouter} from "../base/MockContracts.sol";
+import {MockPaymentHandler} from "../base/MockContracts.sol";
 
 /// @notice Integration tests for same-chain invoice payment flows.
 contract InvoiceSameChainTest is BaseTest {

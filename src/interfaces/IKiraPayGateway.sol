@@ -9,7 +9,7 @@ import {IProtocolFeeManager} from "./IProtocolFeeManager.sol";
 import {IKiraReusableVaultFactory} from "./IKiraReusableVaultFactory.sol";
 import {IKiraSwapExecutor} from "./IKiraSwapExecutor.sol";
 import {IKiraUserRegistry} from "./IKiraUserRegistry.sol";
-import "../libraries/KiraPayTypes.sol";
+import {Invoice, ReusableVaultParams, SwapRoute, BridgeLandingParams} from "../libraries/KiraPayTypes.sol";
 import {TokenAmount} from "../libraries/TokenUtils.sol";
 
 /// @notice Status of an invoice (per chain).

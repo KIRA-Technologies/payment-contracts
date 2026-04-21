@@ -37,8 +37,12 @@ contract KiraBridger is IKiraBridger, Ownable {
     /* ================ Modifiers ================ */
 
     modifier onlyGateway() {
-        require(msg.sender == GATEWAY, NotGateway());
+        _onlyGateway();
         _;
+    }
+
+    function _onlyGateway() internal view {
+        require(msg.sender == GATEWAY, NotGateway());
     }
 
     /* ================ Outbound ================ */

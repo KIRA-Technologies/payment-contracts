@@ -14,7 +14,7 @@ contract KiraPayPricerTest is Test {
     /* ================ State ================ */
 
     uint256 internal constant SIGNER_PK = 0xDEADBEEF01234567890ABCDEF;
-    address internal SIGNER_ADDR;
+    address internal signerAddr;
 
     uint256 internal constant MAX_PRICE_AGE = 5 minutes;
 
@@ -26,16 +26,16 @@ contract KiraPayPricerTest is Test {
     function setUp() public {
         // Start at a realistic timestamp so subtracting MAX_PRICE_AGE doesn't underflow.
         vm.warp(block.timestamp + 10_000);
-        SIGNER_ADDR = vm.addr(SIGNER_PK);
-        pricer = new KiraPayPricer(SIGNER_ADDR, MAX_PRICE_AGE);
+        signerAddr = vm.addr(SIGNER_PK);
+        pricer = new KiraPayPricer(signerAddr, MAX_PRICE_AGE);
         token = makeAddr("token");
     }
 
     /* ================ Constructor ================ */
 
     function test_constructor_setsImmutables() public view {
-        assertEq(pricer.trustedSigner(), SIGNER_ADDR);
-        assertEq(pricer.maxPriceAge(), MAX_PRICE_AGE);
+        assertEq(pricer.TRUSTED_SIGNER(), signerAddr);
+        assertEq(pricer.MAX_PRICE_AGE(), MAX_PRICE_AGE);
     }
 
     function test_constructor_zeroSigner_reverts() public {
@@ -45,7 +45,7 @@ contract KiraPayPricerTest is Test {
 
     function test_constructor_zeroMaxPriceAge_reverts() public {
         vm.expectRevert(IKiraPayPricer.InvalidMaxPriceAge.selector);
-        new KiraPayPricer(SIGNER_ADDR, 0);
+        new KiraPayPricer(signerAddr, 0);
     }
 
     /* ================ validatePrice — happy path ================ */

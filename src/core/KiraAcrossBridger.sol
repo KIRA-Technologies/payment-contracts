@@ -99,8 +99,12 @@ contract KiraAcrossBridger is IKiraBridger {
     /* ================ Modifiers ================ */
 
     modifier onlyKiraBridger() {
-        require(msg.sender == KIRA_BRIDGER, NotKiraBridger());
+        _onlyKiraBridger();
         _;
+    }
+
+    function _onlyKiraBridger() internal view {
+        require(msg.sender == KIRA_BRIDGER, NotKiraBridger());
     }
 
     /* ================ IKiraBridger — outbound ================ */
