@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity ^0.8.28;
 
-import {Ownable} from "openzeppelin-contracts/contracts/access/Ownable.sol";
+import {Initializable} from "openzeppelin-contracts-upgradeable/contracts/proxy/utils/Initializable.sol";
+import {OwnableUpgradeable} from "openzeppelin-contracts-upgradeable/contracts/access/OwnableUpgradeable.sol";
+import {UUPSUpgradeable} from "openzeppelin-contracts-upgradeable/contracts/proxy/utils/UUPSUpgradeable.sol";
 
 import {IKiraUserRegistry, UserData, UserStatus} from "../interfaces/IKiraUserRegistry.sol";
 import {IProtocolFeeManager} from "../interfaces/IProtocolFeeManager.sol";
@@ -13,7 +15,7 @@ import {IProtocolFeeManager} from "../interfaces/IProtocolFeeManager.sol";
  * userId is a keccak256 hash of the user's normalised email (lowercased, '+' stripped),
  * computed off-chain by the backend and passed in. It is stable across wallet changes.
  */
-contract KiraUserRegistry is IKiraUserRegistry, Ownable {
+contract KiraUserRegistry is IKiraUserRegistry, Initializable, OwnableUpgradeable, UUPSUpgradeable {
     /* ================ Constants ================ */
 
     uint256 private constant _MAX_FEE_BPS = 1000;
@@ -21,21 +23,36 @@ contract KiraUserRegistry is IKiraUserRegistry, Ownable {
     /* ================ State ================ */
 
     /// @notice ProtocolFeeManager that receives per-merchant fee overrides.
-    IProtocolFeeManager public immutable feeManager;
+    IProtocolFeeManager public feeManager;
 
     /// @dev userId → UserData. Private; accessed via restricted getters.
     mapping(bytes32 => UserData) private _users;
 
+    /// @dev Reserved storage gap for future upgrades.
+    uint256[50] private __gap;
+
     /* ================ Constructor ================ */
+
+    /// @custom:oz-upgrades-unsafe-allow constructor
+    constructor() {
+        _disableInitializers();
+    }
+
+    /* ================ Initializer ================ */
 
     /**
      * @param _owner      Owner that controls all writes and authorization grants.
      * @param _feeManager ProtocolFeeManager to sync per-merchant fee overrides into.
      */
-    constructor(address _owner, IProtocolFeeManager _feeManager) Ownable(_owner) {
+    function initialize(address _owner, IProtocolFeeManager _feeManager) external initializer {
         require(address(_feeManager) != address(0), ZeroAddress());
+        __Ownable_init(_owner);
         feeManager = _feeManager;
     }
+
+    /* ================ UUPS ================ */
+
+    function _authorizeUpgrade(address) internal override onlyOwner {}
 
     /* ================ Admin write functions ================ */
 

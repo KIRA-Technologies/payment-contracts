@@ -27,6 +27,8 @@ import {IKiraBridger} from "../../src/interfaces/IKiraBridger.sol";
 import {Invoice, ReusableVaultParams, SwapRoute, BridgeLandingParams} from "../../src/libraries/KiraPayTypes.sol";
 import {TokenAmount} from "../../src/libraries/TokenUtils.sol";
 
+import {ERC1967Proxy} from "openzeppelin-contracts/contracts/proxy/ERC1967/ERC1967Proxy.sol";
+
 import {MockERC20, MockSwapRouter, MockBridgeAdapter, MockPaymentHandler, MockPricer} from "./MockContracts.sol";
 
 /// @notice Base test contract. Deploys the full Kira stack with mock dependencies.
@@ -115,18 +117,25 @@ abstract contract BaseTest is Test {
         //
         // Deploy order:
         //   nonce+0: feeManager
-        //   nonce+1: userRegistry
-        //   nonce+2: pricer
-        //   nonce+3: executor
-        //   nonce+4: kiraBridger
-        //   nonce+5: invoiceFactory
-        //   nonce+6: vaultFactory
-        //   nonce+7: gateway
+        //   nonce+1: registryImpl
+        //   nonce+2: registryProxy (ERC1967)
+        //   nonce+3: pricer
+        //   nonce+4: executor
+        //   nonce+5: kiraBridger
+        //   nonce+6: invoiceFactory
+        //   nonce+7: vaultFactory
+        //   nonce+8: gateway
         // -------------------------------------------------------
         uint256 deployerNonce = vm.getNonce(address(this));
         feeManager = new ProtocolFeeManager(OWNER, FEE_COLLECTOR);
-        userRegistry = new KiraUserRegistry(OWNER, IProtocolFeeManager(address(feeManager)));
-        address predictedGateway = vm.computeCreateAddress(address(this), deployerNonce + 7);
+        {
+            KiraUserRegistry registryImpl = new KiraUserRegistry();
+            bytes memory initData =
+                abi.encodeCall(KiraUserRegistry.initialize, (OWNER, IProtocolFeeManager(address(feeManager))));
+            ERC1967Proxy registryProxy = new ERC1967Proxy(address(registryImpl), initData);
+            userRegistry = KiraUserRegistry(address(registryProxy));
+        }
+        address predictedGateway = vm.computeCreateAddress(address(this), deployerNonce + 8);
 
         pricer = new KiraPayPricer(SIGNER_ADDR, MAX_PRICE_AGE);
         executor = new KiraSwapExecutor(predictedGateway, IProtocolFeeManager(address(feeManager)), OWNER);
