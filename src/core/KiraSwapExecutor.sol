@@ -6,7 +6,6 @@ import {SafeERC20} from "openzeppelin-contracts/contracts/token/ERC20/utils/Safe
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 import {IProtocolFeeManager} from "../interfaces/IProtocolFeeManager.sol";
 import {IKiraSwapExecutor} from "../interfaces/IKiraSwapExecutor.sol";
-import {SwapRoute} from "../libraries/KiraPayTypes.sol";
 import {TokenUtils} from "../libraries/TokenUtils.sol";
 
 /**
@@ -90,60 +89,60 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
     /* ================ Gateway — execution ================ */
 
     /// @inheritdoc IKiraSwapExecutor
-    function swapAndTransfer(
-        SwapRoute calldata route,
-        uint256 minSwapAmountOut,
-        address recipient,
-        bytes calldata finalCallData,
-        bool isInvoice,
-        bool collectFee,
-        bytes32 userId
-    ) external onlyGateway returns (uint256 amountToProcess, bool finalCallSuccess) {
-        require(approvedRouters[route.router], RouterNotApproved());
+    function swapAndTransfer(SwapAndTransferParams calldata params)
+        external
+        onlyGateway
+        returns (uint256 amountToProcess, bool finalCallSuccess)
+    {
+        require(approvedRouters[params.route.router], RouterNotApproved());
 
-        uint256 balanceBefore = TokenUtils.getBalanceOf(route.tokenOut, address(this));
+        uint256 balanceBefore = TokenUtils.getBalanceOf(params.route.tokenOut, address(this));
 
-        if (address(route.tokenIn) == address(0)) {
-            (bool success,) = route.router.call{value: route.amountIn}(route.data);
+        if (address(params.route.tokenIn) == address(0)) {
+            (bool success,) = params.route.router.call{value: params.route.amountIn}(params.route.data);
             require(success, SwapFailed());
         } else {
-            TokenUtils.approve(route.tokenIn, route.router, route.amountIn);
-            (bool success,) = route.router.call(route.data);
-            TokenUtils.approve(route.tokenIn, route.router, 0);
+            TokenUtils.approve(params.route.tokenIn, params.route.router, params.route.amountIn);
+            (bool success,) = params.route.router.call(params.route.data);
+            TokenUtils.approve(params.route.tokenIn, params.route.router, 0);
             require(success, SwapFailed());
         }
 
-        uint256 balanceAfter = TokenUtils.getBalanceOf(route.tokenOut, address(this));
+        uint256 balanceAfter = TokenUtils.getBalanceOf(params.route.tokenOut, address(this));
         uint256 amountOut = balanceAfter - balanceBefore;
-        require(amountOut >= minSwapAmountOut, InsufficientOutput());
+        require(amountOut >= params.minSwapAmountOut, InsufficientOutput());
 
-        if (isInvoice) {
+        if (params.isInvoice) {
             //------ INVOICE PAYMENT ------//
 
-            amountToProcess = minSwapAmountOut;
+            amountToProcess = params.minSwapAmountOut;
             uint256 feeCollected;
-            if (collectFee) {
-                feeCollected = _collectFeeFromExecutor(route.tokenOut, amountToProcess, userId);
+            if (params.collectFee) {
+                feeCollected = _collectFeeFromExecutor(params.route.tokenOut, amountToProcess, params.userId);
                 amountToProcess -= feeCollected;
             }
 
-            if (finalCallData.length > 0) {
+            if (params.finalCallData.length > 0) {
                 // Same chain payment, with swap, with final call
                 uint256 surplus = balanceAfter - amountToProcess;
                 if (surplus > 0) {
-                    TokenUtils.transfer(route.tokenOut, payable(route.surplusRecipient), surplus);
+                    TokenUtils.transfer(params.route.tokenOut, payable(params.route.surplusRecipient), surplus);
                 }
-                finalCallSuccess = _executeFinalCall(finalCallData, route.tokenOut, amountToProcess, payable(recipient));
+                finalCallSuccess = _executeFinalCall(
+                    params.finalCallData, params.route.tokenOut, amountToProcess, payable(params.recipient)
+                );
             } else {
                 // Two scenarios fall under this:
                 // 1. Same chain payment, with swap, no final call (recipient is the invoice owner)
                 // 2. Cross chain payment, with swap (recipient is the Gateway)
 
                 // Transfer the minimum output amount to the invoice owner (1) or to the Gateway for bridging (2).
-                TokenUtils.transfer(route.tokenOut, payable(recipient), amountToProcess);
+                TokenUtils.transfer(params.route.tokenOut, payable(params.recipient), amountToProcess);
 
                 // Transfer any surplus tokens to the surplus recipient address
-                TokenUtils.transferBalance({token: route.tokenOut, recipient: payable(route.surplusRecipient)});
+                TokenUtils.transferBalance({
+                    token: params.route.tokenOut, recipient: payable(params.route.surplusRecipient)
+                });
                 // No final-call executed; set true to indicate no failure occurred.
                 finalCallSuccess = true;
             }
@@ -151,27 +150,31 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
             //------ REUSABLE VAULT PAYMENT ------//
 
             amountToProcess = balanceAfter;
-            if (collectFee) {
-                amountToProcess -= _collectFeeFromExecutor(route.tokenOut, amountToProcess, userId);
+            if (params.collectFee) {
+                amountToProcess -= _collectFeeFromExecutor(params.route.tokenOut, amountToProcess, params.userId);
             }
 
-            if (finalCallData.length > 0) {
+            if (params.finalCallData.length > 0) {
                 // Same chain payment, with swap, with final call
-                finalCallSuccess = _executeFinalCall(finalCallData, route.tokenOut, amountToProcess, payable(recipient));
-            } else if (recipient == GATEWAY) {
+                finalCallSuccess = _executeFinalCall(
+                    params.finalCallData, params.route.tokenOut, amountToProcess, payable(params.recipient)
+                );
+            } else if (params.recipient == GATEWAY) {
                 // Cross chain payment, with swap: bridge exactly minSwapAmountOut,
                 // send surplus directly to the surplus recipient.
-                amountToProcess = minSwapAmountOut;
-                TokenUtils.transfer(route.tokenOut, payable(GATEWAY), amountToProcess);
+                amountToProcess = params.minSwapAmountOut;
+                TokenUtils.transfer(params.route.tokenOut, payable(GATEWAY), amountToProcess);
 
                 /// @dev Validation of route.surplusRecipient == params.toAddress is done by the Gateway.
-                TokenUtils.transferBalance({token: route.tokenOut, recipient: payable(route.surplusRecipient)});
+                TokenUtils.transferBalance({
+                    token: params.route.tokenOut, recipient: payable(params.route.surplusRecipient)
+                });
 
                 // No final-call executed; set true to indicate no failure occurred.
                 finalCallSuccess = true;
             } else {
                 // Same chain payment, with swap, no final call: full balance to vault recipient.
-                TokenUtils.transferBalance({token: route.tokenOut, recipient: payable(recipient)});
+                TokenUtils.transferBalance({token: params.route.tokenOut, recipient: payable(params.recipient)});
 
                 // No final-call executed; set true to indicate no failure occurred.
                 finalCallSuccess = true;

@@ -22,6 +22,16 @@ import {SwapRoute} from "../libraries/KiraPayTypes.sol";
  * payment handlers can be called through executeFinalCall().
  */
 interface IKiraSwapExecutor {
+    struct SwapAndTransferParams {
+        SwapRoute route;
+        uint256 minSwapAmountOut;
+        address recipient;
+        bytes finalCallData;
+        bool isInvoice;
+        bool collectFee;
+        bytes32 userId;
+    }
+
     /* ================ Errors ================ */
 
     error ZeroGateway();
@@ -100,24 +110,12 @@ interface IKiraSwapExecutor {
      *      required bridge input (`inAmount = kiraBridger.getBridgeTokenIn(...)`), so the
      *      bridged amount must match the adapter quote exactly.
      *    - any remaining `tokenOut` balance is transferred to `recipient`.
-     * @param route             Swap parameters including router, calldata, and `tokenOut`.
-     * @param minSwapAmountOut  Minimum `route.tokenOut` balance increase required after the router call.
-     * @param recipient         The recipient of the swap output.
-     * @param finalCallData     The final call data if any.
-     * @param isInvoice         Whether the transfer is an invoice transfer.
-     * @param userId            User/merchant id for `ProtocolFeeManager.computeFee` when collectFee is true; use
-     *                          `bytes32(0)` when collectFee is false (unused).
+     * @param params            Packed swap and settlement parameters.
      * @return amountToProcess  — returns the amount to process.
      */
-    function swapAndTransfer(
-        SwapRoute calldata route,
-        uint256 minSwapAmountOut,
-        address recipient,
-        bytes calldata finalCallData,
-        bool isInvoice,
-        bool collectFee,
-        bytes32 userId
-    ) external returns (uint256 amountToProcess, bool finalCallSuccess);
+    function swapAndTransfer(SwapAndTransferParams calldata params)
+        external
+        returns (uint256 amountToProcess, bool finalCallSuccess);
 
     /**
      * @notice Calls an approved payment handler with raw calldata (`extraData`).

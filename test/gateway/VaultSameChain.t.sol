@@ -4,7 +4,7 @@ pragma solidity ^0.8.28;
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 
 import {IKiraPayGateway} from "../../src/interfaces/IKiraPayGateway.sol";
-import {ReusableVaultParams, SwapRoute} from "../../src/libraries/KiraPayTypes.sol";
+import {ReusableVaultParams, SwapRoute, ProcessVaultTransferParams} from "../../src/libraries/KiraPayTypes.sol";
 import {TokenAmount} from "../../src/libraries/TokenUtils.sol";
 import {PriceData} from "../../src/interfaces/IKiraPayPricer.sol";
 
@@ -28,15 +28,17 @@ contract VaultSameChainTest is BaseTest {
         emit IKiraPayGateway.VaultTransferProcessed(address(0), address(0), bytes32(0));
         gateway.processVaultTransfer(
             params,
-            usdc,
-            paidAmount,
-            TokenAmount({token: IERC20(address(0)), amount: 0}),
-            bytes32(0),
-            _emptyPriceData(),
-            _emptyPriceData(),
-            _noSwapRoute(),
-            "",
-            _vaultAttestation(params, block.timestamp + 365 days)
+            ProcessVaultTransferParams({
+                paymentToken: usdc,
+                paidAmount: paidAmount,
+                bridgeTokenOut: TokenAmount({token: IERC20(address(0)), amount: 0}),
+                relaySalt: bytes32(0),
+                paymentTokenPrice: _emptyPriceData(),
+                secondTokenPrice: _emptyPriceData(),
+                swapRoute: _noSwapRoute(),
+                bridgeExtraData: "",
+                attestation: _vaultAttestation(params, block.timestamp + 365 days)
+            })
         );
 
         assertEq(usdc.balanceOf(RECIPIENT), recipientBefore + paidAmount);
@@ -52,15 +54,17 @@ contract VaultSameChainTest is BaseTest {
         vm.prank(RELAYER);
         gateway.processVaultTransfer(
             params,
-            usdc,
-            paidAmount,
-            TokenAmount({token: IERC20(address(0)), amount: 0}),
-            bytes32(0),
-            _emptyPriceData(),
-            _emptyPriceData(),
-            _noSwapRoute(),
-            "",
-            _vaultAttestation(params, block.timestamp + 365 days)
+            ProcessVaultTransferParams({
+                paymentToken: usdc,
+                paidAmount: paidAmount,
+                bridgeTokenOut: TokenAmount({token: IERC20(address(0)), amount: 0}),
+                relaySalt: bytes32(0),
+                paymentTokenPrice: _emptyPriceData(),
+                secondTokenPrice: _emptyPriceData(),
+                swapRoute: _noSwapRoute(),
+                bridgeExtraData: "",
+                attestation: _vaultAttestation(params, block.timestamp + 365 days)
+            })
         );
 
         // Second transfer with a new deposit — must use a distinct relaySalt.
@@ -69,15 +73,17 @@ contract VaultSameChainTest is BaseTest {
         vm.prank(RELAYER);
         gateway.processVaultTransfer(
             params,
-            usdc,
-            paidAmount,
-            TokenAmount({token: IERC20(address(0)), amount: 0}),
-            bytes32(uint256(1)),
-            _emptyPriceData(),
-            _emptyPriceData(),
-            _noSwapRoute(),
-            "",
-            _vaultAttestation(params, block.timestamp + 365 days)
+            ProcessVaultTransferParams({
+                paymentToken: usdc,
+                paidAmount: paidAmount,
+                bridgeTokenOut: TokenAmount({token: IERC20(address(0)), amount: 0}),
+                relaySalt: bytes32(uint256(1)),
+                paymentTokenPrice: _emptyPriceData(),
+                secondTokenPrice: _emptyPriceData(),
+                swapRoute: _noSwapRoute(),
+                bridgeExtraData: "",
+                attestation: _vaultAttestation(params, block.timestamp + 365 days)
+            })
         );
 
         assertEq(usdc.balanceOf(RECIPIENT), recipientBefore + paidAmount);
@@ -103,15 +109,17 @@ contract VaultSameChainTest is BaseTest {
         vm.prank(RELAYER);
         gateway.processVaultTransfer(
             params,
-            IERC20(address(0)),
-            paidAmount,
-            TokenAmount({token: IERC20(address(0)), amount: 0}),
-            bytes32(0),
-            _emptyPriceData(),
-            _emptyPriceData(),
-            _noSwapRoute(),
-            "",
-            _vaultAttestation(params, block.timestamp + 365 days)
+            ProcessVaultTransferParams({
+                paymentToken: IERC20(address(0)),
+                paidAmount: paidAmount,
+                bridgeTokenOut: TokenAmount({token: IERC20(address(0)), amount: 0}),
+                relaySalt: bytes32(0),
+                paymentTokenPrice: _emptyPriceData(),
+                secondTokenPrice: _emptyPriceData(),
+                swapRoute: _noSwapRoute(),
+                bridgeExtraData: "",
+                attestation: _vaultAttestation(params, block.timestamp + 365 days)
+            })
         );
 
         assertEq(RECIPIENT.balance, recipientBefore + paidAmount);
@@ -144,15 +152,17 @@ contract VaultSameChainTest is BaseTest {
         vm.prank(RELAYER);
         gateway.processVaultTransfer(
             params,
-            usdc,
-            paidAmount,
-            TokenAmount({token: IERC20(address(0)), amount: 0}),
-            bytes32(0),
-            usdcPrice,
-            wethPrice,
-            route,
-            "",
-            _vaultAttestation(params, block.timestamp + 365 days)
+            ProcessVaultTransferParams({
+                paymentToken: usdc,
+                paidAmount: paidAmount,
+                bridgeTokenOut: TokenAmount({token: IERC20(address(0)), amount: 0}),
+                relaySalt: bytes32(0),
+                paymentTokenPrice: usdcPrice,
+                secondTokenPrice: wethPrice,
+                swapRoute: route,
+                bridgeExtraData: "",
+                attestation: _vaultAttestation(params, block.timestamp + 365 days)
+            })
         );
 
         assertGe(weth.balanceOf(RECIPIENT), recipientWethBefore + wethOut);
@@ -180,15 +190,17 @@ contract VaultSameChainTest is BaseTest {
         vm.expectRevert(IKiraPayGateway.NotPaidAmount.selector);
         gateway.processVaultTransfer(
             params,
-            usdc,
-            paidAmount,
-            TokenAmount({token: IERC20(address(0)), amount: 0}),
-            bytes32(0),
-            usdcPrice,
-            wethPrice,
-            route,
-            "",
-            _vaultAttestation(params, block.timestamp + 365 days)
+            ProcessVaultTransferParams({
+                paymentToken: usdc,
+                paidAmount: paidAmount,
+                bridgeTokenOut: TokenAmount({token: IERC20(address(0)), amount: 0}),
+                relaySalt: bytes32(0),
+                paymentTokenPrice: usdcPrice,
+                secondTokenPrice: wethPrice,
+                swapRoute: route,
+                bridgeExtraData: "",
+                attestation: _vaultAttestation(params, block.timestamp + 365 days)
+            })
         );
     }
 
@@ -214,15 +226,17 @@ contract VaultSameChainTest is BaseTest {
         vm.prank(RELAYER);
         gateway.processVaultTransfer(
             params,
-            usdc,
-            paidAmount,
-            TokenAmount({token: IERC20(address(0)), amount: 0}),
-            bytes32(0),
-            _emptyPriceData(),
-            _emptyPriceData(),
-            _noSwapRoute(),
-            "",
-            _vaultAttestation(params, block.timestamp + 365 days)
+            ProcessVaultTransferParams({
+                paymentToken: usdc,
+                paidAmount: paidAmount,
+                bridgeTokenOut: TokenAmount({token: IERC20(address(0)), amount: 0}),
+                relaySalt: bytes32(0),
+                paymentTokenPrice: _emptyPriceData(),
+                secondTokenPrice: _emptyPriceData(),
+                swapRoute: _noSwapRoute(),
+                bridgeExtraData: "",
+                attestation: _vaultAttestation(params, block.timestamp + 365 days)
+            })
         );
 
         assertEq(usdc.balanceOf(address(mockHandler)), paidAmount);
@@ -237,15 +251,17 @@ contract VaultSameChainTest is BaseTest {
         vm.expectRevert(IKiraPayGateway.VaultExpired.selector);
         gateway.processVaultTransfer(
             params,
-            usdc,
-            100e6,
-            TokenAmount({token: IERC20(address(0)), amount: 0}),
-            bytes32(0),
-            _emptyPriceData(),
-            _emptyPriceData(),
-            _noSwapRoute(),
-            "",
-            _vaultAttestation(params, block.timestamp + 365 days)
+            ProcessVaultTransferParams({
+                paymentToken: usdc,
+                paidAmount: 100e6,
+                bridgeTokenOut: TokenAmount({token: IERC20(address(0)), amount: 0}),
+                relaySalt: bytes32(0),
+                paymentTokenPrice: _emptyPriceData(),
+                secondTokenPrice: _emptyPriceData(),
+                swapRoute: _noSwapRoute(),
+                bridgeExtraData: "",
+                attestation: _vaultAttestation(params, block.timestamp + 365 days)
+            })
         );
     }
 
@@ -256,15 +272,17 @@ contract VaultSameChainTest is BaseTest {
         vm.expectRevert(IKiraPayGateway.ZeroAmount.selector);
         gateway.processVaultTransfer(
             params,
-            usdc,
-            0,
-            TokenAmount({token: IERC20(address(0)), amount: 0}),
-            bytes32(0),
-            _emptyPriceData(),
-            _emptyPriceData(),
-            _noSwapRoute(),
-            "",
-            _vaultAttestation(params, block.timestamp + 365 days)
+            ProcessVaultTransferParams({
+                paymentToken: usdc,
+                paidAmount: 0,
+                bridgeTokenOut: TokenAmount({token: IERC20(address(0)), amount: 0}),
+                relaySalt: bytes32(0),
+                paymentTokenPrice: _emptyPriceData(),
+                secondTokenPrice: _emptyPriceData(),
+                swapRoute: _noSwapRoute(),
+                bridgeExtraData: "",
+                attestation: _vaultAttestation(params, block.timestamp + 365 days)
+            })
         );
     }
 
@@ -276,15 +294,17 @@ contract VaultSameChainTest is BaseTest {
         vm.expectRevert(IKiraPayGateway.InvalidExpiry.selector);
         gateway.processVaultTransfer(
             params,
-            usdc,
-            100e6,
-            TokenAmount({token: IERC20(address(0)), amount: 0}),
-            bytes32(0),
-            _emptyPriceData(),
-            _emptyPriceData(),
-            _noSwapRoute(),
-            "",
-            _vaultAttestation(params, block.timestamp + 365 days)
+            ProcessVaultTransferParams({
+                paymentToken: usdc,
+                paidAmount: 100e6,
+                bridgeTokenOut: TokenAmount({token: IERC20(address(0)), amount: 0}),
+                relaySalt: bytes32(0),
+                paymentTokenPrice: _emptyPriceData(),
+                secondTokenPrice: _emptyPriceData(),
+                swapRoute: _noSwapRoute(),
+                bridgeExtraData: "",
+                attestation: _vaultAttestation(params, block.timestamp + 365 days)
+            })
         );
     }
 
@@ -296,15 +316,17 @@ contract VaultSameChainTest is BaseTest {
         vm.expectRevert(IKiraPayGateway.InvalidRecipient.selector);
         gateway.processVaultTransfer(
             params,
-            usdc,
-            100e6,
-            TokenAmount({token: IERC20(address(0)), amount: 0}),
-            bytes32(0),
-            _emptyPriceData(),
-            _emptyPriceData(),
-            _noSwapRoute(),
-            "",
-            _vaultAttestation(params, block.timestamp + 365 days)
+            ProcessVaultTransferParams({
+                paymentToken: usdc,
+                paidAmount: 100e6,
+                bridgeTokenOut: TokenAmount({token: IERC20(address(0)), amount: 0}),
+                relaySalt: bytes32(0),
+                paymentTokenPrice: _emptyPriceData(),
+                secondTokenPrice: _emptyPriceData(),
+                swapRoute: _noSwapRoute(),
+                bridgeExtraData: "",
+                attestation: _vaultAttestation(params, block.timestamp + 365 days)
+            })
         );
     }
 
@@ -317,15 +339,18 @@ contract VaultSameChainTest is BaseTest {
         vm.expectRevert(); // Reverts with NotPaidAmount or underflow
         gateway.processVaultTransfer(
             params,
-            usdc,
-            200e6, // more than deposited
-            TokenAmount({token: IERC20(address(0)), amount: 0}),
-            bytes32(0),
-            _emptyPriceData(),
-            _emptyPriceData(),
-            _noSwapRoute(),
-            "",
-            _vaultAttestation(params, block.timestamp + 365 days)
+            ProcessVaultTransferParams({
+                paymentToken: usdc,
+                paidAmount: 200e6,
+                bridgeTokenOut: // more than deposited
+                TokenAmount({token: IERC20(address(0)), amount: 0}),
+                relaySalt: bytes32(0),
+                paymentTokenPrice: _emptyPriceData(),
+                secondTokenPrice: _emptyPriceData(),
+                swapRoute: _noSwapRoute(),
+                bridgeExtraData: "",
+                attestation: _vaultAttestation(params, block.timestamp + 365 days)
+            })
         );
     }
 
@@ -338,15 +363,17 @@ contract VaultSameChainTest is BaseTest {
         vm.expectRevert(IKiraPayGateway.TokenMismatch.selector);
         gateway.processVaultTransfer(
             params,
-            weth,
-            1e18,
-            TokenAmount({token: IERC20(address(0)), amount: 0}),
-            bytes32(0),
-            _emptyPriceData(),
-            _emptyPriceData(),
-            _noSwapRoute(),
-            "",
-            _vaultAttestation(params, block.timestamp + 365 days)
+            ProcessVaultTransferParams({
+                paymentToken: weth,
+                paidAmount: 1e18,
+                bridgeTokenOut: TokenAmount({token: IERC20(address(0)), amount: 0}),
+                relaySalt: bytes32(0),
+                paymentTokenPrice: _emptyPriceData(),
+                secondTokenPrice: _emptyPriceData(),
+                swapRoute: _noSwapRoute(),
+                bridgeExtraData: "",
+                attestation: _vaultAttestation(params, block.timestamp + 365 days)
+            })
         );
     }
 
@@ -463,15 +490,17 @@ contract VaultSameChainTest is BaseTest {
         vm.prank(RELAYER);
         gateway.processVaultTransfer(
             params,
-            usdc,
-            paidAmount,
-            TokenAmount({token: IERC20(address(0)), amount: 0}),
-            bytes32(0),
-            _emptyPriceData(),
-            _emptyPriceData(),
-            _noSwapRoute(),
-            "",
-            _vaultAttestation(params, block.timestamp + 365 days)
+            ProcessVaultTransferParams({
+                paymentToken: usdc,
+                paidAmount: paidAmount,
+                bridgeTokenOut: TokenAmount({token: IERC20(address(0)), amount: 0}),
+                relaySalt: bytes32(0),
+                paymentTokenPrice: _emptyPriceData(),
+                secondTokenPrice: _emptyPriceData(),
+                swapRoute: _noSwapRoute(),
+                bridgeExtraData: "",
+                attestation: _vaultAttestation(params, block.timestamp + 365 days)
+            })
         );
 
         assertEq(usdc.balanceOf(RECIPIENT), recipientBefore + expectedNet);
@@ -508,15 +537,17 @@ contract VaultSameChainTest is BaseTest {
         vm.prank(RELAYER);
         gateway.processVaultTransfer(
             params,
-            usdc,
-            paidAmount,
-            TokenAmount({token: IERC20(address(0)), amount: 0}),
-            bytes32(0),
-            usdcPrice,
-            wethPrice,
-            route,
-            "",
-            _vaultAttestation(params, block.timestamp + 365 days)
+            ProcessVaultTransferParams({
+                paymentToken: usdc,
+                paidAmount: paidAmount,
+                bridgeTokenOut: TokenAmount({token: IERC20(address(0)), amount: 0}),
+                relaySalt: bytes32(0),
+                paymentTokenPrice: usdcPrice,
+                secondTokenPrice: wethPrice,
+                swapRoute: route,
+                bridgeExtraData: "",
+                attestation: _vaultAttestation(params, block.timestamp + 365 days)
+            })
         );
 
         assertEq(weth.balanceOf(address(feeManager)), collectorBefore + expectedFee);
@@ -535,15 +566,17 @@ contract VaultSameChainTest is BaseTest {
         vm.prank(RELAYER);
         gateway.processVaultTransfer(
             params,
-            usdc,
-            amount,
-            TokenAmount({token: IERC20(address(0)), amount: 0}),
-            bytes32(0),
-            _emptyPriceData(),
-            _emptyPriceData(),
-            _noSwapRoute(),
-            "",
-            _vaultAttestation(params, block.timestamp + 365 days)
+            ProcessVaultTransferParams({
+                paymentToken: usdc,
+                paidAmount: amount,
+                bridgeTokenOut: TokenAmount({token: IERC20(address(0)), amount: 0}),
+                relaySalt: bytes32(0),
+                paymentTokenPrice: _emptyPriceData(),
+                secondTokenPrice: _emptyPriceData(),
+                swapRoute: _noSwapRoute(),
+                bridgeExtraData: "",
+                attestation: _vaultAttestation(params, block.timestamp + 365 days)
+            })
         );
 
         assertEq(usdc.balanceOf(RECIPIENT), recipientBefore + amount);

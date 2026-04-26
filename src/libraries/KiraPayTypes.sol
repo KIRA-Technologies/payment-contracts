@@ -2,6 +2,7 @@
 pragma solidity ^0.8.28;
 
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
+import {PriceData} from "../interfaces/IKiraPayPricer.sol";
 import {TokenAmount} from "./TokenUtils.sol";
 
 /**
@@ -55,6 +56,99 @@ struct ReusableVaultParams {
     bytes finalCallData;
     /// Timestamp after which anyone can call refundVault (must be non-zero).
     uint256 expiresAt;
+}
+
+/**
+ * @notice Calldata bundle for `KiraPayGateway.processInvoice` (payment token, pricing, swap, bridge, attestation).
+ * @dev Groups nested types (`TokenAmount`, `PriceData`, `SwapRoute`).
+ */
+struct ProcessInvoiceParams {
+    /// Token the payer deposited in the invoice vault.
+    IERC20 paymentToken;
+    /// Cross-chain: token and amount expected on the dest chain. Ignored for same-chain; pass zeroed `TokenAmount` there.
+    TokenAmount bridgeTokenOut;
+    /// Signed price for `paymentToken` (slippage guard).
+    PriceData paymentTokenPrice;
+    /// Signed price for the swap `tokenOut` (same-chain: `toToken`; cross-chain: bridge-in token).
+    PriceData secondTokenPrice;
+    /// Optional swap: payment token → delivery token. `router == address(0)` skips the swap.
+    SwapRoute swapRoute;
+    /// Opaque data forwarded to `IKiraBridger` (cross-chain only).
+    bytes bridgeExtraData;
+    /// ABI-encoded `(uint256 validBefore, bytes signature)` for the EIP-712 invoice attestation.
+    bytes attestation;
+}
+
+/**
+ * @notice Calldata bundle for `KiraPayGateway.claimInvoice`.
+ * @dev Groups destination-claim pricing, swap route, bridge token out, and attestation.
+ */
+struct ClaimInvoiceParams {
+    /// Token and amount the bridge delivered to the invoice vault.
+    TokenAmount bridgeTokenOut;
+    /// Signed price for `bridgeTokenOut.token`.
+    PriceData bridgeTokenOutPrice;
+    /// Signed price for `invoice.toToken`.
+    PriceData toTokenPrice;
+    /// Optional swap route from `bridgeTokenOut.token` to `invoice.toToken`.
+    SwapRoute swapRoute;
+    /// ABI-encoded `(uint256 validBefore, bytes signature)` invoice attestation.
+    bytes attestation;
+}
+
+/**
+ * @notice Calldata bundle for `KiraPayGateway.processVaultTransfer`.
+ * @dev Groups swap, bridge, and attestation inputs to reduce stack depth in relayer execution.
+ */
+struct ProcessVaultTransferParams {
+    /// Token to sweep from the reusable vault.
+    IERC20 paymentToken;
+    /// Exact amount to sweep from the vault (pins settlement to one deposit event).
+    uint256 paidAmount;
+    /// Cross-chain destination token/amount; ignored for same-chain no-bridge settlement.
+    TokenAmount bridgeTokenOut;
+    /// Unique salt per transfer to derive a deterministic landing address.
+    bytes32 relaySalt;
+    /// Signed price for `paymentToken`.
+    PriceData paymentTokenPrice;
+    /// Signed price for `swapRoute.tokenOut`.
+    PriceData secondTokenPrice;
+    /// Optional swap route; set `router = address(0)` to skip swap.
+    SwapRoute swapRoute;
+    /// Bridge adapter-specific encoded data.
+    bytes bridgeExtraData;
+    /// ABI-encoded `(uint256 validBefore, bytes signature)` vault attestation.
+    bytes attestation;
+}
+
+/**
+ * @notice Calldata bundle for `KiraPayGateway.claimVaultTransfer`.
+ * @dev Groups destination-claim swap and attestation inputs to reduce stack depth.
+ */
+struct ClaimVaultTransferParams {
+    /// Signed price for `landing.bridgeTokenOut.token`.
+    PriceData bridgeTokenOutPrice;
+    /// Signed price for `params.toToken`.
+    PriceData toTokenPrice;
+    /// Optional swap route from bridge token to `params.toToken`.
+    SwapRoute swapRoute;
+    /// ABI-encoded `(uint256 validBefore, bytes signature)` vault attestation.
+    bytes attestation;
+}
+
+/**
+ * @notice Calldata bundle for `KiraPayGateway.fastFinishVaultTransfer`.
+ * @dev Groups fast-finish delivery amount, prices, and attestation to reduce stack depth.
+ */
+struct FastFinishVaultTransferParams {
+    /// Amount of `params.toToken` the relayer delivers immediately.
+    uint256 amountToDeliver;
+    /// Signed price for `landing.bridgeTokenOut.token`.
+    PriceData bridgeTokenOutPrice;
+    /// Signed price for `params.toToken`.
+    PriceData toTokenPrice;
+    /// ABI-encoded `(uint256 validBefore, bytes signature)` vault attestation.
+    bytes attestation;
 }
 
 /**

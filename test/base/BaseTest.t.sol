@@ -18,7 +18,14 @@ import {KiraUserRegistry} from "../../src/core/KiraUserRegistry.sol";
 import {IProtocolFeeManager} from "../../src/interfaces/IProtocolFeeManager.sol";
 import {PriceData} from "../../src/interfaces/IKiraPayPricer.sol";
 
-import {Invoice, ReusableVaultParams, SwapRoute, BridgeLandingParams} from "../../src/libraries/KiraPayTypes.sol";
+import {
+    Invoice,
+    ProcessInvoiceParams,
+    ProcessVaultTransferParams,
+    ReusableVaultParams,
+    SwapRoute,
+    BridgeLandingParams
+} from "../../src/libraries/KiraPayTypes.sol";
 import {TokenAmount} from "../../src/libraries/TokenUtils.sol";
 
 import {ERC1967Proxy} from "openzeppelin-contracts/contracts/proxy/ERC1967/ERC1967Proxy.sol";
@@ -433,6 +440,94 @@ abstract contract BaseTest is Test {
     function _emptyPriceData() internal pure returns (PriceData memory) {
         return PriceData({token: address(0), priceUsd: 0, timestamp: 0, signature: ""});
     }
+
+    /* ================ Kira gateway helpers ================ */
+
+    /// @notice Bundles the non-invoice args for `KiraPayGateway.processInvoice` (tests and scripts).
+    function _processInvoiceParams(
+        IERC20 paymentToken,
+        TokenAmount memory bridgeTokenOut,
+        PriceData memory paymentTokenPrice,
+        PriceData memory secondTokenPrice,
+        SwapRoute memory swapRoute,
+        bytes memory bridgeExtraData,
+        bytes memory attestation
+    ) internal pure returns (ProcessInvoiceParams memory) {
+        return ProcessInvoiceParams({
+            paymentToken: paymentToken,
+            bridgeTokenOut: bridgeTokenOut,
+            paymentTokenPrice: paymentTokenPrice,
+            secondTokenPrice: secondTokenPrice,
+            swapRoute: swapRoute,
+            bridgeExtraData: bridgeExtraData,
+            attestation: attestation
+        });
+    }
+
+    /// @notice No swap, empty prices, zero `bridgeTokenOut` — typical same-chain or simple cross-chain test setup.
+    function _defaultProcessInvoiceParams(IERC20 paymentToken, bytes memory attestation)
+        internal
+        pure
+        returns (ProcessInvoiceParams memory)
+    {
+        return _processInvoiceParams(
+            paymentToken,
+            TokenAmount({token: IERC20(address(0)), amount: 0}),
+            _emptyPriceData(),
+            _emptyPriceData(),
+            _noSwapRoute(),
+            "",
+            attestation
+        );
+    }
+
+    /// @notice Bundles non-vault args for `KiraPayGateway.processVaultTransfer`.
+    function _processVaultTransferParams(
+        IERC20 paymentToken,
+        uint256 paidAmount,
+        TokenAmount memory bridgeTokenOut,
+        bytes32 relaySalt,
+        PriceData memory paymentTokenPrice,
+        PriceData memory secondTokenPrice,
+        SwapRoute memory swapRoute,
+        bytes memory bridgeExtraData,
+        bytes memory attestation
+    ) internal pure returns (ProcessVaultTransferParams memory) {
+        return ProcessVaultTransferParams({
+            paymentToken: paymentToken,
+            paidAmount: paidAmount,
+            bridgeTokenOut: bridgeTokenOut,
+            relaySalt: relaySalt,
+            paymentTokenPrice: paymentTokenPrice,
+            secondTokenPrice: secondTokenPrice,
+            swapRoute: swapRoute,
+            bridgeExtraData: bridgeExtraData,
+            attestation: attestation
+        });
+    }
+
+    /// @notice Default vault transfer params: no swap, empty prices, no bridge extra data.
+    function _defaultProcessVaultTransferParams(
+        IERC20 paymentToken,
+        uint256 paidAmount,
+        TokenAmount memory bridgeTokenOut,
+        bytes32 relaySalt,
+        bytes memory attestation
+    ) internal pure returns (ProcessVaultTransferParams memory) {
+        return _processVaultTransferParams(
+            paymentToken,
+            paidAmount,
+            bridgeTokenOut,
+            relaySalt,
+            _emptyPriceData(),
+            _emptyPriceData(),
+            _noSwapRoute(),
+            "",
+            attestation
+        );
+    }
+
+    /* ================ Attestation Helpers ================ */
 
     /// @notice EIP-712 invoice attestation for `processInvoice` / `fastFinishInvoice` / `claimInvoice`.
     /// @dev Digest computed locally to avoid an external call to `gateway.getInvoiceAttestationDigest`.

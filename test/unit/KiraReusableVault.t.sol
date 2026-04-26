@@ -3,6 +3,7 @@ pragma solidity ^0.8.28;
 
 import {Test} from "forge-std/Test.sol";
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
+import {IERC20Errors} from "openzeppelin-contracts/contracts/interfaces/draft-IERC6093.sol";
 
 import {KiraReusableVault} from "../../src/core/KiraReusableVault.sol";
 import {IKiraReusableVault} from "../../src/interfaces/IKiraReusableVault.sol";
@@ -124,8 +125,11 @@ contract KiraReusableVaultTest is Test {
         token.mint(address(vault), depositAmount);
 
         vm.prank(gateway);
-        // ERC20 transfer with insufficient balance should revert
-        vm.expectRevert();
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IERC20Errors.ERC20InsufficientBalance.selector, address(vault), depositAmount, depositAmount + 1
+            )
+        );
         vault.sweep(testParams, IERC20(address(token)), payable(recipient), depositAmount + 1);
     }
 

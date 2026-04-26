@@ -4,7 +4,7 @@ pragma solidity ^0.8.28;
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 
 import {IKiraPayGateway, InvoiceState} from "../../src/interfaces/IKiraPayGateway.sol";
-import {Invoice, SwapRoute} from "../../src/libraries/KiraPayTypes.sol";
+import {Invoice, SwapRoute, ClaimInvoiceParams} from "../../src/libraries/KiraPayTypes.sol";
 import {TokenAmount} from "../../src/libraries/TokenUtils.sol";
 import {PriceData} from "../../src/interfaces/IKiraPayPricer.sol";
 
@@ -29,13 +29,15 @@ contract InvoiceCrossChainTest is BaseTest {
         vm.prank(RELAYER);
         gateway.processInvoice(
             invoice,
-            bridgeToken,
-            TokenAmount({token: bridgeToken, amount: 100e6}),
-            _emptyPriceData(),
-            _emptyPriceData(),
-            _noSwapRoute(),
-            "",
-            _invoiceAttestation(invoice, block.timestamp + 365 days)
+            _processInvoiceParams(
+                bridgeToken,
+                TokenAmount({token: bridgeToken, amount: 100e6}),
+                _emptyPriceData(),
+                _emptyPriceData(),
+                _noSwapRoute(),
+                "",
+                _invoiceAttestation(invoice, block.timestamp + 365 days)
+            )
         );
 
         // Source chain: state = PROCESSING
@@ -55,13 +57,15 @@ contract InvoiceCrossChainTest is BaseTest {
         emit IKiraPayGateway.InvoiceProcessed(invoiceHash, vaultAddr, InvoiceState.PROCESSING, false);
         gateway.processInvoice(
             invoice,
-            bridgeToken,
-            TokenAmount({token: bridgeToken, amount: bridgeAmount}),
-            _emptyPriceData(),
-            _emptyPriceData(),
-            _noSwapRoute(),
-            "",
-            _invoiceAttestation(invoice, block.timestamp + 365 days)
+            _processInvoiceParams(
+                bridgeToken,
+                TokenAmount({token: bridgeToken, amount: bridgeAmount}),
+                _emptyPriceData(),
+                _emptyPriceData(),
+                _noSwapRoute(),
+                "",
+                _invoiceAttestation(invoice, block.timestamp + 365 days)
+            )
         );
     }
 
@@ -85,13 +89,15 @@ contract InvoiceCrossChainTest is BaseTest {
         vm.prank(RELAYER);
         gateway.processInvoice(
             invoice,
-            weth,
-            TokenAmount({token: usdc, amount: bridgeOut}),
-            wethPrice,
-            usdcPrice,
-            route,
-            "",
-            _invoiceAttestation(invoice, block.timestamp + 365 days)
+            _processInvoiceParams(
+                weth,
+                TokenAmount({token: usdc, amount: bridgeOut}),
+                wethPrice,
+                usdcPrice,
+                route,
+                "",
+                _invoiceAttestation(invoice, block.timestamp + 365 days)
+            )
         );
 
         assertEq(uint256(gateway.invoiceStates(invoiceHash)), uint256(InvoiceState.PROCESSING));
@@ -108,13 +114,15 @@ contract InvoiceCrossChainTest is BaseTest {
         vm.prank(RELAYER);
         gateway.processInvoice(
             invoice,
-            bridgeToken,
-            TokenAmount({token: bridgeToken, amount: bridgeAmount}),
-            _emptyPriceData(),
-            _emptyPriceData(),
-            _noSwapRoute(),
-            "",
-            _invoiceAttestation(invoice, block.timestamp + 365 days)
+            _processInvoiceParams(
+                bridgeToken,
+                TokenAmount({token: bridgeToken, amount: bridgeAmount}),
+                _emptyPriceData(),
+                _emptyPriceData(),
+                _noSwapRoute(),
+                "",
+                _invoiceAttestation(invoice, block.timestamp + 365 days)
+            )
         );
 
         // Bridge adapter received the tokens
@@ -130,13 +138,15 @@ contract InvoiceCrossChainTest is BaseTest {
         vm.expectRevert(IKiraPayGateway.TokenMismatch.selector);
         gateway.processInvoice(
             invoice,
-            weth,
-            TokenAmount({token: bridgeToken, amount: bridgeAmount}),
-            _emptyPriceData(),
-            _emptyPriceData(),
-            _noSwapRoute(),
-            "",
-            _invoiceAttestation(invoice, block.timestamp + 365 days)
+            _processInvoiceParams(
+                weth,
+                TokenAmount({token: bridgeToken, amount: bridgeAmount}),
+                _emptyPriceData(),
+                _emptyPriceData(),
+                _noSwapRoute(),
+                "",
+                _invoiceAttestation(invoice, block.timestamp + 365 days)
+            )
         );
     }
 
@@ -151,13 +161,15 @@ contract InvoiceCrossChainTest is BaseTest {
         vm.expectRevert(IKiraPayGateway.InvoiceExpired.selector);
         gateway.processInvoice(
             invoice,
-            bridgeToken,
-            TokenAmount({token: bridgeToken, amount: 100e6}),
-            _emptyPriceData(),
-            _emptyPriceData(),
-            _noSwapRoute(),
-            "",
-            _invoiceAttestation(invoice, block.timestamp + 365 days)
+            _processInvoiceParams(
+                bridgeToken,
+                TokenAmount({token: bridgeToken, amount: 100e6}),
+                _emptyPriceData(),
+                _emptyPriceData(),
+                _noSwapRoute(),
+                "",
+                _invoiceAttestation(invoice, block.timestamp + 365 days)
+            )
         );
     }
 
@@ -169,13 +181,15 @@ contract InvoiceCrossChainTest is BaseTest {
         vm.prank(RELAYER);
         gateway.processInvoice(
             invoice,
-            bridgeToken,
-            TokenAmount({token: bridgeToken, amount: bridgeAmount}),
-            _emptyPriceData(),
-            _emptyPriceData(),
-            _noSwapRoute(),
-            "",
-            _invoiceAttestation(invoice, block.timestamp + 365 days)
+            _processInvoiceParams(
+                bridgeToken,
+                TokenAmount({token: bridgeToken, amount: bridgeAmount}),
+                _emptyPriceData(),
+                _emptyPriceData(),
+                _noSwapRoute(),
+                "",
+                _invoiceAttestation(invoice, block.timestamp + 365 days)
+            )
         );
 
         _depositToInvoice(invoice, bridgeToken, bridgeAmount);
@@ -184,13 +198,15 @@ contract InvoiceCrossChainTest is BaseTest {
         vm.expectRevert(IKiraPayGateway.InvoiceAlreadyProcessed.selector);
         gateway.processInvoice(
             invoice,
-            bridgeToken,
-            TokenAmount({token: bridgeToken, amount: bridgeAmount}),
-            _emptyPriceData(),
-            _emptyPriceData(),
-            _noSwapRoute(),
-            "",
-            _invoiceAttestation(invoice, block.timestamp + 365 days)
+            _processInvoiceParams(
+                bridgeToken,
+                TokenAmount({token: bridgeToken, amount: bridgeAmount}),
+                _emptyPriceData(),
+                _emptyPriceData(),
+                _noSwapRoute(),
+                "",
+                _invoiceAttestation(invoice, block.timestamp + 365 days)
+            )
         );
     }
 
@@ -221,13 +237,15 @@ contract InvoiceCrossChainTest is BaseTest {
         vm.prank(RELAYER);
         gateway.processInvoice(
             invoice,
-            bridgeToken,
-            TokenAmount({token: bridgeToken, amount: bridgeAmount}),
-            _emptyPriceData(),
-            _emptyPriceData(),
-            _noSwapRoute(),
-            "",
-            _invoiceAttestation(invoice, block.timestamp + 365 days)
+            _processInvoiceParams(
+                bridgeToken,
+                TokenAmount({token: bridgeToken, amount: bridgeAmount}),
+                _emptyPriceData(),
+                _emptyPriceData(),
+                _noSwapRoute(),
+                "",
+                _invoiceAttestation(invoice, block.timestamp + 365 days)
+            )
         );
 
         // Now simulate bridge refund: re-deposit to vault
@@ -259,13 +277,7 @@ contract InvoiceCrossChainTest is BaseTest {
         vm.prank(RELAYER);
         gateway.processInvoice(
             sameChainInvoice,
-            usdc,
-            TokenAmount({token: IERC20(address(0)), amount: 0}),
-            _emptyPriceData(),
-            _emptyPriceData(),
-            _noSwapRoute(),
-            "",
-            _invoiceAttestation(sameChainInvoice, block.timestamp + 365 days)
+            _defaultProcessInvoiceParams(usdc, _invoiceAttestation(sameChainInvoice, block.timestamp + 365 days))
         );
 
         vm.warp(sameChainInvoice.expiresAt);
@@ -293,11 +305,13 @@ contract InvoiceCrossChainTest is BaseTest {
         vm.prank(RELAYER);
         gateway.claimInvoice(
             invoice,
-            TokenAmount({token: usdc, amount: toAmount}),
-            _emptyPriceData(),
-            _emptyPriceData(),
-            _noSwapRoute(),
-            _invoiceAttestation(invoice, block.timestamp + 365 days)
+            ClaimInvoiceParams({
+                bridgeTokenOut: TokenAmount({token: usdc, amount: toAmount}),
+                bridgeTokenOutPrice: _emptyPriceData(),
+                toTokenPrice: _emptyPriceData(),
+                swapRoute: _noSwapRoute(),
+                attestation: _invoiceAttestation(invoice, block.timestamp + 365 days)
+            })
         );
 
         assertEq(usdc.balanceOf(RECIPIENT), recipientBefore + toAmount);
@@ -323,11 +337,13 @@ contract InvoiceCrossChainTest is BaseTest {
         vm.prank(RELAYER);
         gateway.claimInvoice(
             invoice,
-            TokenAmount({token: usdc, amount: toAmount}),
-            _emptyPriceData(),
-            _emptyPriceData(),
-            _noSwapRoute(),
-            _invoiceAttestation(invoice, block.timestamp + 365 days)
+            ClaimInvoiceParams({
+                bridgeTokenOut: TokenAmount({token: usdc, amount: toAmount}),
+                bridgeTokenOutPrice: _emptyPriceData(),
+                toTokenPrice: _emptyPriceData(),
+                swapRoute: _noSwapRoute(),
+                attestation: _invoiceAttestation(invoice, block.timestamp + 365 days)
+            })
         );
 
         assertEq(usdc.balanceOf(RELAYER), relayerBefore + toAmount);
@@ -363,11 +379,13 @@ contract InvoiceCrossChainTest is BaseTest {
         vm.prank(RELAYER);
         gateway.claimInvoice(
             invoice,
-            TokenAmount({token: usdc, amount: bridgeAmount}),
-            usdcPrice,
-            wethPrice,
-            route,
-            _invoiceAttestation(invoice, block.timestamp + 365 days)
+            ClaimInvoiceParams({
+                bridgeTokenOut: TokenAmount({token: usdc, amount: bridgeAmount}),
+                bridgeTokenOutPrice: usdcPrice,
+                toTokenPrice: wethPrice,
+                swapRoute: route,
+                attestation: _invoiceAttestation(invoice, block.timestamp + 365 days)
+            })
         );
 
         assertGe(weth.balanceOf(RECIPIENT), recipientWethBefore + wethAmount);

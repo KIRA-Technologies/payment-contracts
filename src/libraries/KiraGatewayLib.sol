@@ -26,59 +26,108 @@ library KiraGatewayLib {
         uint256 defaultSlippageBps;
     }
 
+    /// @notice Same-chain invoice processing inputs grouped to reduce stack pressure.
+    struct ProcessInvoiceSameChainParams {
+        IERC20 paymentToken;
+        address fastFinisher;
+        PriceData paymentTokenPrice;
+        PriceData secondTokenPrice;
+        SwapRoute swapRoute;
+        uint256 availableAmount;
+    }
+
+    /// @notice Destination-chain `claimInvoice` path inputs grouped to reduce stack pressure.
+    struct ClaimInvoiceBridgedParams {
+        TokenAmount bridgeTokenOut;
+        address fastFinisher;
+        uint256 availableAmount;
+    }
+
+    /// @notice Cross-chain invoice processing inputs grouped to reduce stack pressure.
+    struct ProcessInvoiceCrossChainParams {
+        address invoiceVaultAddr;
+        IERC20 paymentToken;
+        TokenAmount bridgeTokenOut;
+        PriceData paymentTokenPrice;
+        PriceData secondTokenPrice;
+        SwapRoute swapRoute;
+        bytes bridgeExtraData;
+        uint256 availableAmount;
+    }
+
+    /// @notice Cross-chain reusable-vault processing inputs grouped to reduce stack pressure.
+    struct ProcessVaultTransferCrossChainParams {
+        IERC20 paymentToken;
+        TokenAmount bridgeTokenOut;
+        address landingAddr;
+        PriceData paymentTokenPrice;
+        PriceData secondTokenPrice;
+        SwapRoute swapRoute;
+        bytes bridgeExtraData;
+        uint256 availableAmount;
+    }
+
+    /// @notice Same-chain reusable-vault processing inputs grouped to reduce stack pressure.
+    struct ProcessVaultTransferSameChainParams {
+        IERC20 paymentToken;
+        address fastFinisher;
+        PriceData paymentTokenPrice;
+        PriceData secondTokenPrice;
+        SwapRoute swapRoute;
+        uint256 availableAmount;
+    }
+
     /* ================ Invoice ================ */
 
     /// @notice Processes the invoice on the same chain.
-    /// @param fastFinisher Pre-read by gateway from `invoiceFastFinisher[invoiceHash]`.
-    ///                     Non-zero means a relayer already front-ran delivery; repay them instead.
-    ///                     Gateway must set `invoiceStates[invoiceHash] = COMPLETE` before calling.
+    /// @dev `params.fastFinisher` is pre-read by gateway from `invoiceFastFinisher[invoiceHash]`.
+    ///      Non-zero means a relayer already front-ran delivery; repay them instead.
+    ///      Gateway must set `invoiceStates[invoiceHash] = COMPLETE` before calling.
     function processInvoiceSameChain(
         GatewayConfig memory cfg,
         Invoice calldata invoice,
-        IERC20 paymentToken,
-        address fastFinisher,
-        PriceData calldata paymentTokenPrice,
-        PriceData calldata secondTokenPrice,
-        SwapRoute calldata swapRoute,
-        uint256 availableAmount
+        ProcessInvoiceSameChainParams calldata params
     ) public returns (uint256 paymentTokenConsumed, bool finalCallSuccess) {
         // Confirm no token mismatch.
         require(
-            address(paymentToken) == address(invoice.toToken) || swapRoute.router != address(0),
+            address(params.paymentToken) == address(invoice.toToken) || params.swapRoute.router != address(0),
             IKiraPayGateway.TokenMismatch()
         );
 
-        // Get the delivery target and call data.
-        address deliveryTarget = fastFinisher != address(0) ? fastFinisher : invoice.recipientAddress;
-        bytes memory callData = fastFinisher != address(0) ? bytes("") : invoice.finalCallData;
+        bytes32 userId = invoice.userId;
 
-        if (swapRoute.router != address(0)) {
+        // Get the delivery target and call data.
+        address deliveryTarget = params.fastFinisher != address(0) ? params.fastFinisher : invoice.recipientAddress;
+        bytes memory callData = params.fastFinisher != address(0) ? bytes("") : invoice.finalCallData;
+
+        if (params.swapRoute.router != address(0)) {
             // Sanity checks.
-            require(address(swapRoute.tokenIn) == address(paymentToken), IKiraPayGateway.TokenMismatch());
-            require(address(swapRoute.tokenOut) == address(invoice.toToken), IKiraPayGateway.TokenMismatch());
+            require(address(params.swapRoute.tokenIn) == address(params.paymentToken), IKiraPayGateway.TokenMismatch());
+            require(address(params.swapRoute.tokenOut) == address(invoice.toToken), IKiraPayGateway.TokenMismatch());
 
             // Handle the swap and final call.
-            (, finalCallSuccess) = handleSwapAndFinalCall(
+            bool collectFee = params.fastFinisher == address(0);
+            (, finalCallSuccess) = _handleSwapAndFinalCall(
                 cfg,
-                paymentTokenPrice,
-                secondTokenPrice,
-                swapRoute,
-                availableAmount,
+                params.paymentTokenPrice,
+                params.secondTokenPrice,
+                params.swapRoute,
+                params.availableAmount,
                 deliveryTarget,
                 invoice.toAmount,
                 callData,
                 true,
-                fastFinisher == address(0),
-                invoice.userId
+                collectFee,
+                userId
             );
 
             // Set the payment token consumed.
-            paymentTokenConsumed = swapRoute.amountIn;
+            paymentTokenConsumed = params.swapRoute.amountIn;
         } else {
             // Collect the protocol fee if no fast finisher.
             uint256 netAmount = invoice.toAmount;
-            if (fastFinisher == address(0)) {
-                netAmount = collectFeeFromGateway(cfg, invoice.toToken, invoice.toAmount, false, invoice.userId);
+            if (params.fastFinisher == address(0)) {
+                netAmount = collectFeeFromGateway(cfg, invoice.toToken, invoice.toAmount, false, userId);
             }
 
             // Deliver the funds to the recipient or to the payment handler.
@@ -90,38 +139,32 @@ library KiraGatewayLib {
     }
 
     /// @notice Processes the invoice on the cross-chain.
-    /// @param invoiceVaultAddr Address of the deployed invoice vault — used as bridge toAddress
-    ///                         and refundAddress so bridged funds land at the vault on dest chain.
-    ///                         Gateway must set `invoiceStates[invoiceHash] = PROCESSING` before calling.
+    /// @dev `params.invoiceVaultAddr` is used as bridge toAddress and refundAddress so bridged funds
+    ///      land at the invoice vault on the destination chain.
+    ///      Gateway must set `invoiceStates[invoiceHash] = PROCESSING` before calling.
     function processInvoiceCrossChain(
         GatewayConfig memory cfg,
         Invoice calldata invoice,
-        address invoiceVaultAddr,
-        IERC20 paymentToken,
-        TokenAmount calldata bridgeTokenOut,
-        PriceData calldata paymentTokenPrice,
-        PriceData calldata secondTokenPrice,
-        SwapRoute calldata swapRoute,
-        bytes calldata bridgeExtraData,
-        uint256 availableAmount
+        ProcessInvoiceCrossChainParams calldata params
     ) public returns (uint256 paymentTokenConsumed, bool finalCallSuccess) {
         // Get the bridge token in and amount.
-        (address bridgeTokenIn, uint256 inAmount) = cfg.kiraBridger.getBridgeTokenIn(invoice.toChainId, bridgeTokenOut);
-        IERC20 bridgeToken = paymentToken;
+        (address bridgeTokenIn, uint256 inAmount) =
+            cfg.kiraBridger.getBridgeTokenIn(invoice.toChainId, params.bridgeTokenOut);
+        IERC20 bridgeToken = params.paymentToken;
         uint256 amountProcessed = inAmount;
 
-        if (swapRoute.router != address(0)) {
+        if (params.swapRoute.router != address(0)) {
             // Sanity checks.
-            require(address(swapRoute.tokenIn) == address(paymentToken), IKiraPayGateway.TokenMismatch());
-            require(address(swapRoute.tokenOut) == bridgeTokenIn, IKiraPayGateway.TokenMismatch());
+            require(address(params.swapRoute.tokenIn) == address(params.paymentToken), IKiraPayGateway.TokenMismatch());
+            require(address(params.swapRoute.tokenOut) == bridgeTokenIn, IKiraPayGateway.TokenMismatch());
 
             // Handle the swap and final call.
-            (amountProcessed, finalCallSuccess) = handleSwapAndFinalCall(
+            (amountProcessed, finalCallSuccess) = _handleSwapAndFinalCall(
                 cfg,
-                paymentTokenPrice,
-                secondTokenPrice,
-                swapRoute,
-                availableAmount,
+                params.paymentTokenPrice,
+                params.secondTokenPrice,
+                params.swapRoute,
+                params.availableAmount,
                 address(this), // gateway (address(this) == gateway)
                 inAmount,
                 bytes(""),
@@ -132,47 +175,49 @@ library KiraGatewayLib {
 
             // Set the bridge token and payment token consumed.
             bridgeToken = IERC20(bridgeTokenIn);
-            paymentTokenConsumed = swapRoute.amountIn;
+            paymentTokenConsumed = params.swapRoute.amountIn;
         } else {
             // Confirm no token mismatch.
-            require(address(paymentToken) == bridgeTokenIn, IKiraPayGateway.TokenMismatch());
-            require(availableAmount >= inAmount, IKiraPayGateway.InsufficientAmount());
+            require(address(params.paymentToken) == bridgeTokenIn, IKiraPayGateway.TokenMismatch());
+            require(params.availableAmount >= inAmount, IKiraPayGateway.InsufficientAmount());
 
             // Set the payment token consumed.
             paymentTokenConsumed = inAmount;
         }
 
         // Bridge the funds to the destination chain.
-        bridgeOut(
+        _bridgeOut(
             cfg,
             invoice.toChainId,
-            invoiceVaultAddr,
-            bridgeTokenOut,
-            invoiceVaultAddr,
-            bridgeExtraData,
+            params.invoiceVaultAddr,
+            params.bridgeTokenOut,
+            params.invoiceVaultAddr,
+            params.bridgeExtraData,
             bridgeToken,
             amountProcessed
         );
     }
 
     /// @notice Settles a claimed invoice: repay fast-finisher, swap, or direct delivery.
-    /// @param fastFinisher Pre-read from `invoiceFastFinisher[invoiceHash]` by the gateway.
-    ///                     Gateway must set `invoiceStates[h] = COMPLETE` and sweep vault funds before calling.
+    /// @dev `params.fastFinisher` is pre-read from `invoiceFastFinisher[invoiceHash]` by the gateway.
+    ///      Gateway must set `invoiceStates[h] = COMPLETE` and sweep vault funds before calling.
     function claimInvoiceBridged(
         GatewayConfig memory cfg,
         Invoice calldata invoice,
-        TokenAmount calldata bridgeTokenOut,
-        address fastFinisher,
+        ClaimInvoiceBridgedParams calldata params,
         PriceData calldata bridgeTokenOutPrice,
         PriceData calldata toTokenPrice,
-        SwapRoute calldata swapRoute,
-        uint256 availableAmount
+        SwapRoute calldata swapRoute
     ) public returns (uint256 paymentTokenConsumed, bool finalCallSuccess) {
-        if (fastFinisher != address(0)) {
+        address recipient = invoice.recipientAddress;
+        bytes32 userId = invoice.userId;
+        bytes memory finalCallData = invoice.finalCallData;
+
+        if (params.fastFinisher != address(0)) {
             // ---- Invoice fast-finished ------//
 
             // Repay the fast finisher.
-            TokenUtils.transfer(bridgeTokenOut.token, payable(fastFinisher), invoice.toAmount);
+            TokenUtils.transfer(params.bridgeTokenOut.token, payable(params.fastFinisher), invoice.toAmount);
 
             // Set the payment token consumed.
             paymentTokenConsumed = invoice.toAmount;
@@ -180,22 +225,23 @@ library KiraGatewayLib {
             // ---- No fast finisher, with swap ------//
 
             // Sanity checks.
-            require(address(swapRoute.tokenIn) == address(bridgeTokenOut.token), IKiraPayGateway.TokenMismatch());
+            require(address(swapRoute.tokenIn) == address(params.bridgeTokenOut.token), IKiraPayGateway.TokenMismatch());
             require(address(swapRoute.tokenOut) == address(invoice.toToken), IKiraPayGateway.TokenMismatch());
 
             // Handle the swap and final call.
-            (, finalCallSuccess) = handleSwapAndFinalCall(
+            uint256 minSwapAmountOut = invoice.toAmount;
+            (, finalCallSuccess) = _handleSwapAndFinalCall(
                 cfg,
                 bridgeTokenOutPrice,
                 toTokenPrice,
                 swapRoute,
-                availableAmount,
-                invoice.recipientAddress,
-                invoice.toAmount,
-                invoice.finalCallData,
+                params.availableAmount,
+                recipient,
+                minSwapAmountOut,
+                finalCallData,
                 true,
                 true,
-                invoice.userId
+                userId
             );
 
             // Set the payment token consumed.
@@ -204,13 +250,13 @@ library KiraGatewayLib {
             // ---- No fast finisher, no swap ------//
 
             // Confirm no token mismatch.
-            require(address(bridgeTokenOut.token) == address(invoice.toToken), IKiraPayGateway.TokenMismatch());
+            require(address(params.bridgeTokenOut.token) == address(invoice.toToken), IKiraPayGateway.TokenMismatch());
 
             // Collect the protocol fee.
-            uint256 netAmount = collectFeeFromGateway(cfg, invoice.toToken, invoice.toAmount, true, invoice.userId);
+            uint256 netAmount = collectFeeFromGateway(cfg, invoice.toToken, invoice.toAmount, true, userId);
 
             // Deliver the funds to the recipient or to the payment handler.
-            finalCallSuccess = deliver(cfg, invoice.toToken, invoice.recipientAddress, invoice.finalCallData, netAmount);
+            finalCallSuccess = deliver(cfg, invoice.toToken, recipient, finalCallData, netAmount);
 
             // Set the payment token consumed.
             paymentTokenConsumed = invoice.toAmount;
@@ -220,53 +266,56 @@ library KiraGatewayLib {
     /* ================ Reusable vault ================ */
 
     /// @notice Processes the vault transfer on the same chain.
-    /// @param fastFinisher Pre-read by gateway from `landingFastFinisher[landingAddr]`.
-    ///                     Gateway must set `landingClaimed[landingAddr] = true` before calling.
+    /// @dev `processParams.fastFinisher` is pre-read by gateway from `landingFastFinisher[landingAddr]`.
+    ///      Gateway must set `landingClaimed[landingAddr] = true` before calling.
     function processVaultTransferSameChain(
         GatewayConfig memory cfg,
         ReusableVaultParams calldata params,
-        IERC20 paymentToken,
-        address fastFinisher,
-        PriceData calldata paymentTokenPrice,
-        PriceData calldata secondTokenPrice,
-        SwapRoute calldata swapRoute,
-        uint256 availableAmount
+        ProcessVaultTransferSameChainParams calldata processParams
     ) public returns (bool finalCallSuccess) {
         // Confirm no token mismatch.
         require(
-            address(paymentToken) == address(params.toToken) || swapRoute.router != address(0),
+            address(processParams.paymentToken) == address(params.toToken)
+                || processParams.swapRoute.router != address(0),
             IKiraPayGateway.TokenMismatch()
         );
 
         // Get the delivery target and call data.
-        address deliveryTarget = fastFinisher != address(0) ? fastFinisher : params.toAddress;
-        bytes memory callData = fastFinisher != address(0) ? bytes("") : params.finalCallData;
+        address deliveryTarget =
+            processParams.fastFinisher != address(0) ? processParams.fastFinisher : params.toAddress;
+        bytes memory callData = processParams.fastFinisher != address(0) ? bytes("") : params.finalCallData;
 
-        if (swapRoute.router != address(0)) {
+        if (processParams.swapRoute.router != address(0)) {
             // Sanity checks.
-            require(address(swapRoute.tokenIn) == address(paymentToken), IKiraPayGateway.TokenMismatch());
-            require(swapRoute.amountIn == availableAmount, IKiraPayGateway.NotPaidAmount());
-            require(address(swapRoute.tokenOut) == address(params.toToken), IKiraPayGateway.TokenMismatch());
+            require(
+                address(processParams.swapRoute.tokenIn) == address(processParams.paymentToken),
+                IKiraPayGateway.TokenMismatch()
+            );
+            require(processParams.swapRoute.amountIn == processParams.availableAmount, IKiraPayGateway.NotPaidAmount());
+            require(
+                address(processParams.swapRoute.tokenOut) == address(params.toToken), IKiraPayGateway.TokenMismatch()
+            );
 
             // Handle the swap and final call.
-            (, finalCallSuccess) = handleSwapAndFinalCall(
+            (, finalCallSuccess) = _handleSwapAndFinalCall(
                 cfg,
-                paymentTokenPrice,
-                secondTokenPrice,
-                swapRoute,
-                availableAmount,
+                processParams.paymentTokenPrice,
+                processParams.secondTokenPrice,
+                processParams.swapRoute,
+                processParams.availableAmount,
                 deliveryTarget,
                 0,
                 callData,
                 false,
-                fastFinisher == address(0),
+                processParams.fastFinisher == address(0),
                 params.userId
             );
         } else {
             // Collect the protocol fee if no fast finisher.
-            uint256 netAmount = availableAmount;
-            if (fastFinisher == address(0)) {
-                netAmount = collectFeeFromGateway(cfg, params.toToken, availableAmount, false, params.userId);
+            uint256 netAmount = processParams.availableAmount;
+            if (processParams.fastFinisher == address(0)) {
+                netAmount =
+                    collectFeeFromGateway(cfg, params.toToken, processParams.availableAmount, false, params.userId);
             }
 
             // Deliver the funds to the recipient or to the payment handler.
@@ -274,44 +323,43 @@ library KiraGatewayLib {
         }
     }
 
-    /// @param landingAddr Pre-computed deterministic landing clone address.
-    ///                     Gateway must set `bridgeLandingUsed[landingAddr] = true` before calling.
-    ///                     Surplus (availableAmount − paymentTokenConsumed) is returned to gateway for refund handling.
+    /// @dev `processParams.landingAddr` is the pre-computed deterministic landing clone address.
+    ///      Gateway must set `bridgeLandingUsed[landingAddr] = true` before calling.
+    ///      Surplus (availableAmount − paymentTokenConsumed) is returned to gateway for refund handling.
     ///
     function processVaultTransferCrossChain(
         GatewayConfig memory cfg,
         ReusableVaultParams calldata params,
-        IERC20 paymentToken,
-        TokenAmount calldata bridgeTokenOut,
-        address landingAddr,
-        PriceData calldata paymentTokenPrice,
-        PriceData calldata secondTokenPrice,
-        SwapRoute calldata swapRoute,
-        bytes calldata bridgeExtraData,
-        uint256 availableAmount
+        ProcessVaultTransferCrossChainParams calldata processParams
     ) public returns (uint256 paymentTokenConsumed, bool finalCallSuccess) {
         // Get the bridge token in and amount.
-        (address bridgeTokenIn, uint256 inAmount) = cfg.kiraBridger.getBridgeTokenIn(params.toChainId, bridgeTokenOut);
-        require(availableAmount >= inAmount, IKiraPayGateway.InsufficientAmount());
+        (address bridgeTokenIn, uint256 inAmount) =
+            cfg.kiraBridger.getBridgeTokenIn(params.toChainId, processParams.bridgeTokenOut);
+        require(processParams.availableAmount >= inAmount, IKiraPayGateway.InsufficientAmount());
 
-        IERC20 bridgeToken = paymentToken;
+        IERC20 bridgeToken = processParams.paymentToken;
         uint256 amountProcessed = inAmount;
         paymentTokenConsumed = inAmount;
 
-        if (swapRoute.router != address(0)) {
+        if (processParams.swapRoute.router != address(0)) {
             // Sanity checks.
-            require(address(swapRoute.tokenIn) == address(paymentToken), IKiraPayGateway.TokenMismatch());
-            require(swapRoute.amountIn == availableAmount, IKiraPayGateway.NotPaidAmount());
-            require(swapRoute.surplusRecipient == params.toAddress, IKiraPayGateway.SurplusRecipientMismatch());
-            require(address(swapRoute.tokenOut) == bridgeTokenIn, IKiraPayGateway.TokenMismatch());
+            require(
+                address(processParams.swapRoute.tokenIn) == address(processParams.paymentToken),
+                IKiraPayGateway.TokenMismatch()
+            );
+            require(processParams.swapRoute.amountIn == processParams.availableAmount, IKiraPayGateway.NotPaidAmount());
+            require(
+                processParams.swapRoute.surplusRecipient == params.toAddress, IKiraPayGateway.SurplusRecipientMismatch()
+            );
+            require(address(processParams.swapRoute.tokenOut) == bridgeTokenIn, IKiraPayGateway.TokenMismatch());
 
             // Handle the swap and final call.
-            (amountProcessed, finalCallSuccess) = handleSwapAndFinalCall(
+            (amountProcessed, finalCallSuccess) = _handleSwapAndFinalCall(
                 cfg,
-                paymentTokenPrice,
-                secondTokenPrice,
-                swapRoute,
-                availableAmount,
+                processParams.paymentTokenPrice,
+                processParams.secondTokenPrice,
+                processParams.swapRoute,
+                processParams.availableAmount,
                 address(this), // gateway (address(this) == gateway)
                 inAmount,
                 bytes(""),
@@ -322,20 +370,20 @@ library KiraGatewayLib {
 
             // Set the bridge token and payment token consumed.
             bridgeToken = IERC20(bridgeTokenIn);
-            paymentTokenConsumed = swapRoute.amountIn;
+            paymentTokenConsumed = processParams.swapRoute.amountIn;
         } else {
             // Confirm no token mismatch.
-            require(address(paymentToken) == bridgeTokenIn, IKiraPayGateway.TokenMismatch());
+            require(address(processParams.paymentToken) == bridgeTokenIn, IKiraPayGateway.TokenMismatch());
         }
 
         // Bridge the funds to the destination chain.
-        bridgeOut(
+        _bridgeOut(
             cfg,
             params.toChainId,
-            landingAddr,
-            bridgeTokenOut,
+            processParams.landingAddr,
+            processParams.bridgeTokenOut,
             params.refundAddress,
-            bridgeExtraData,
+            processParams.bridgeExtraData,
             bridgeToken,
             amountProcessed
         );
@@ -355,6 +403,10 @@ library KiraGatewayLib {
         PriceData calldata toTokenPrice,
         SwapRoute calldata swapRoute
     ) public returns (bool finalCallSuccess) {
+        address recipient = params.toAddress;
+        bytes memory finalCallData = params.finalCallData;
+        bytes32 userId = params.userId;
+
         if (fastFinisher != address(0)) {
             // ---- Vault fast-finished ------//
 
@@ -369,18 +421,18 @@ library KiraGatewayLib {
             require(swapRoute.amountIn == bridgedAmount, IKiraPayGateway.NotPaidAmount());
 
             // Handle the swap and final call.
-            (, finalCallSuccess) = handleSwapAndFinalCall(
+            (, finalCallSuccess) = _handleSwapAndFinalCall(
                 cfg,
                 bridgeTokenOutPrice,
                 toTokenPrice,
                 swapRoute,
                 bridgedAmount,
-                params.toAddress,
+                recipient,
                 0,
-                params.finalCallData,
+                finalCallData,
                 false,
                 true,
-                params.userId
+                userId
             );
         } else {
             // ---- No fast finisher, no swap ------//
@@ -389,10 +441,10 @@ library KiraGatewayLib {
             require(address(deliverToken) == address(params.toToken), IKiraPayGateway.TokenMismatch());
 
             // Collect the protocol fee.
-            uint256 netAmount = collectFeeFromGateway(cfg, params.toToken, bridgedAmount, true, params.userId);
+            uint256 netAmount = collectFeeFromGateway(cfg, params.toToken, bridgedAmount, true, userId);
 
             // Deliver the funds to the recipient or to the payment handler.
-            finalCallSuccess = deliver(cfg, params.toToken, params.toAddress, params.finalCallData, netAmount);
+            finalCallSuccess = deliver(cfg, params.toToken, recipient, finalCallData, netAmount);
         }
     }
 
@@ -438,7 +490,7 @@ library KiraGatewayLib {
     }
 
     /// @notice Derives the deterministic landing clone address and its CREATE2 salt from params.
-    function landingAddress(address impl, BridgeLandingParams memory landing)
+    function landingAddress(address impl, BridgeLandingParams calldata landing)
         public
         view
         returns (address addr, bytes32 salt)
@@ -492,26 +544,6 @@ library KiraGatewayLib {
         }
     }
 
-    /* ================ Bridge out ================ */
-
-    /// @notice Bridges `bridgedAmount` of `bridgeToken` to `toAddress` on `toChainId`.
-    function bridgeOut(
-        GatewayConfig memory cfg,
-        uint256 toChainId,
-        address toAddress,
-        TokenAmount calldata bridgeTokenOut,
-        address refundAddress,
-        bytes calldata extraData,
-        IERC20 bridgeToken,
-        uint256 bridgedAmount
-    ) internal {
-        TokenUtils.transfer(bridgeToken, payable(address(cfg.kiraBridger)), bridgedAmount);
-        cfg.kiraBridger
-            .sendToChain(
-                toChainId, toAddress, bridgeTokenOut, address(bridgeToken), bridgedAmount, refundAddress, extraData
-            );
-    }
-
     /* ================ Swap and final call ================ */
 
     /// @notice Validates the minimum delivery amount.
@@ -529,40 +561,6 @@ library KiraGatewayLib {
         require(amountToDeliver >= minOut.amount, IKiraPayGateway.SlippageTooHigh());
     }
 
-    /// @notice Handles the swap and final call.
-    function handleSwapAndFinalCall(
-        GatewayConfig memory cfg,
-        PriceData calldata sellPrice,
-        PriceData calldata buyPrice,
-        SwapRoute calldata route,
-        uint256 availableAmount,
-        address recipient,
-        uint256 minSwapAmountOut,
-        bytes memory finalCallData,
-        bool isInvoice,
-        bool collectFee,
-        bytes32 userId
-    ) public returns (uint256 amountProcessed, bool finalCallSuccess) {
-        // Sanity checks.
-        require(cfg.pricer.validatePrice(sellPrice), IKiraPayGateway.InvalidPrice());
-        require(cfg.pricer.validatePrice(buyPrice), IKiraPayGateway.InvalidPrice());
-        require(availableAmount >= route.amountIn, IKiraPayGateway.InsufficientAmount());
-        require(address(route.tokenOut) == address(buyPrice.token), IKiraPayGateway.TokenMismatch());
-
-        TokenAmount memory minOut =
-            SwapMath.computeMinSwapOutput(sellPrice, buyPrice, route.amountIn, cfg.defaultSlippageBps);
-
-        if (minSwapAmountOut == 0) {
-            minSwapAmountOut = minOut.amount;
-        } else {
-            require(minSwapAmountOut >= minOut.amount, IKiraPayGateway.SlippageTooHigh());
-        }
-
-        TokenUtils.transfer(route.tokenIn, payable(address(cfg.executor)), route.amountIn);
-        (amountProcessed, finalCallSuccess) = cfg.executor
-            .swapAndTransfer(route, minSwapAmountOut, recipient, finalCallData, isInvoice, collectFee, userId);
-    }
-
     /* ================ Attestation verification ================ */
 
     /// @notice Verifies an EIP-712 attestation signature and checks the user is active.
@@ -576,5 +574,80 @@ library KiraGatewayLib {
         address recovered = ECDSA.recover(digest, sig);
         require(recovered == expectedSigner, IKiraPayGateway.InvalidAttestation());
         require(userRegistry.isActive(userId), IKiraPayGateway.UserNotActive());
+    }
+
+    /* ================ Private functions ================ */
+
+    /// @notice Handles the swap and final call.
+    function _handleSwapAndFinalCall(
+        GatewayConfig memory cfg,
+        PriceData calldata sellPrice,
+        PriceData calldata buyPrice,
+        SwapRoute calldata route,
+        uint256 availableAmount,
+        address recipient,
+        uint256 minSwapAmountOut,
+        bytes memory finalCallData,
+        bool isInvoice,
+        bool collectFee,
+        bytes32 userId
+    ) private returns (uint256 amountProcessed, bool finalCallSuccess) {
+        // Sanity checks.
+        require(cfg.pricer.validatePrice(sellPrice), IKiraPayGateway.InvalidPrice());
+        require(cfg.pricer.validatePrice(buyPrice), IKiraPayGateway.InvalidPrice());
+        require(availableAmount >= route.amountIn, IKiraPayGateway.InsufficientAmount());
+        require(address(route.tokenOut) == address(buyPrice.token), IKiraPayGateway.TokenMismatch());
+
+        // Resolve the minimum swap output amount.
+        minSwapAmountOut = _resolveMinSwapAmountOut(cfg, sellPrice, buyPrice, route.amountIn, minSwapAmountOut);
+
+        // Transfer the input token to the executor.
+        TokenUtils.transfer(route.tokenIn, payable(address(cfg.executor)), route.amountIn);
+        (amountProcessed, finalCallSuccess) = cfg.executor
+            .swapAndTransfer(
+                IKiraSwapExecutor.SwapAndTransferParams({
+                    route: route,
+                    minSwapAmountOut: minSwapAmountOut,
+                    recipient: recipient,
+                    finalCallData: finalCallData,
+                    isInvoice: isInvoice,
+                    collectFee: collectFee,
+                    userId: userId
+                })
+            );
+    }
+
+    /// @dev Computes and validates effective min swap output.
+    function _resolveMinSwapAmountOut(
+        GatewayConfig memory cfg,
+        PriceData calldata sellPrice,
+        PriceData calldata buyPrice,
+        uint256 amountIn,
+        uint256 minSwapAmountOut
+    ) private view returns (uint256 resolvedMinSwapAmountOut) {
+        TokenAmount memory minOut = SwapMath.computeMinSwapOutput(sellPrice, buyPrice, amountIn, cfg.defaultSlippageBps);
+        if (minSwapAmountOut == 0) {
+            return minOut.amount;
+        }
+        require(minSwapAmountOut >= minOut.amount, IKiraPayGateway.SlippageTooHigh());
+        return minSwapAmountOut;
+    }
+
+    /// @notice Bridges `bridgedAmount` of `bridgeToken` to `toAddress` on `toChainId`.
+    function _bridgeOut(
+        GatewayConfig memory cfg,
+        uint256 toChainId,
+        address toAddress,
+        TokenAmount calldata bridgeTokenOut,
+        address refundAddress,
+        bytes memory extraData,
+        IERC20 bridgeToken,
+        uint256 bridgedAmount
+    ) private {
+        TokenUtils.transfer(bridgeToken, payable(address(cfg.kiraBridger)), bridgedAmount);
+        cfg.kiraBridger
+            .sendToChain(
+                toChainId, toAddress, bridgeTokenOut, address(bridgeToken), bridgedAmount, refundAddress, extraData
+            );
     }
 }

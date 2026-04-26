@@ -5,6 +5,7 @@ import {Test} from "forge-std/Test.sol";
 import {SwapMath} from "../../src/libraries/SwapMath.sol";
 import {TokenAmount} from "../../src/libraries/TokenUtils.sol";
 import {PriceData} from "../../src/interfaces/IKiraPayPricer.sol";
+import {ProtocolFeeManager} from "../../src/core/ProtocolFeeManager.sol";
 
 import {MockERC20} from "../base/MockContracts.sol";
 
@@ -30,6 +31,8 @@ contract SwapMathTest is Test {
     MockERC20 internal dai; // 18 decimals
 
     SwapMathWrapper internal swapMath;
+    ProtocolFeeManager internal feeManager;
+    bytes32 internal constant TEST_USER_ID = bytes32(uint256(1));
 
     function setUp() public {
         usdc = new MockERC20("USDC", "USDC", 6);
@@ -37,6 +40,7 @@ contract SwapMathTest is Test {
         wbtc = new MockERC20("WBTC", "WBTC", 8);
         dai = new MockERC20("DAI", "DAI", 18);
         swapMath = new SwapMathWrapper();
+        feeManager = new ProtocolFeeManager(address(this), makeAddr("feeCollector"));
     }
 
     /* ================ Same-decimal path (18→18) ================ */
@@ -217,24 +221,32 @@ contract SwapMathTest is Test {
 
     /* ================ Fee math invariant ================ */
 
-    /// @notice Invoice fee math: fee-exclusive means fee = netAmount * bps / 10_000.
-    function testFuzz_invoiceFeeMath(uint128 netAmount, uint16 feeBps) public pure {
+    /// @notice Invoice fee path should match ProtocolFeeManager's exact floor-division formula.
+    function testFuzz_invoiceFeeMath(uint128 grossAmount, uint16 feeBps) public {
         vm.assume(feeBps <= 1000); // max 10%
-        uint256 fee = uint256(netAmount) * feeBps / 10_000;
-        uint256 total = netAmount + fee;
-        // Payer deposits total, relayer sweeps, surplus = fee
-        assertGe(total, uint256(netAmount));
+        feeManager.setUserFeeConfig(TEST_USER_ID, feeBps, feeBps);
+
+        uint256 gross = uint256(grossAmount);
+        uint256 expectedFee = gross * feeBps / 10_000;
+        uint256 actualFee = feeManager.computeFee(gross, false, TEST_USER_ID);
+        uint256 netAmount = gross - actualFee;
+
+        assertEq(actualFee, expectedFee);
+        assertEq(netAmount + actualFee, gross);
     }
 
-    /// @notice Vault fee math: fee-inclusive means fee = gross * bps / (10_000 + bps).
-    function testFuzz_vaultFeeMath(uint128 grossAmount, uint16 feeBps) public pure {
+    /// @notice Routed fee path should use routedFeeBps and preserve gross = net + fee.
+    function testFuzz_vaultFeeMath(uint128 grossAmount, uint16 feeBps) public {
         vm.assume(feeBps > 0 && feeBps <= 1000);
+        feeManager.setUserFeeConfig(TEST_USER_ID, 0, feeBps);
+
         uint256 gross = grossAmount;
-        uint256 fee = gross * feeBps / (10_000 + feeBps);
-        uint256 net = gross - fee;
-        // Net should be approximately gross * 10_000 / (10_000 + feeBps)
-        assertLe(fee, gross);
-        assertGe(net, 0);
+        uint256 expectedFee = gross * feeBps / 10_000;
+        uint256 actualFee = feeManager.computeFee(gross, true, TEST_USER_ID);
+        uint256 net = gross - actualFee;
+
+        assertEq(actualFee, expectedFee);
+        assertEq(net + actualFee, gross);
     }
 
     /* ================ Helpers ================ */

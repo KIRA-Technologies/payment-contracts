@@ -9,7 +9,17 @@ import {IProtocolFeeManager} from "./IProtocolFeeManager.sol";
 import {IKiraReusableVaultFactory} from "./IKiraReusableVaultFactory.sol";
 import {IKiraSwapExecutor} from "./IKiraSwapExecutor.sol";
 import {IKiraUserRegistry} from "./IKiraUserRegistry.sol";
-import {Invoice, ReusableVaultParams, SwapRoute, BridgeLandingParams} from "../libraries/KiraPayTypes.sol";
+import {
+    Invoice,
+    ProcessInvoiceParams,
+    ClaimInvoiceParams,
+    ProcessVaultTransferParams,
+    ClaimVaultTransferParams,
+    FastFinishVaultTransferParams,
+    ReusableVaultParams,
+    SwapRoute,
+    BridgeLandingParams
+} from "../libraries/KiraPayTypes.sol";
 import {TokenAmount} from "../libraries/TokenUtils.sol";
 
 /// @notice Status of an invoice (per chain).
@@ -285,30 +295,11 @@ interface IKiraPayGateway {
      *         then bridges to the destination chain or delivers directly.
      * - Cross-chain: sets invoiceStates → PROCESSING; delivers to the KiraInvoice vault on the dest chain.
      * - Same-chain:  sets invoiceStates → COMPLETE; delivers directly to recipient.
-     * @param invoice            The invoice being processed.
-     * @param paymentToken       Token the payer deposited in the vault.
-     * @param bridgeTokenOut     Token and amount to deliver on the destination chain (ignored for same-chain payments).
-     * @param paymentTokenPrice  Signed price for paymentToken (used for slippage guard).
-     * @param secondTokenPrice   Signed price for swapRoute.tokenOut:
-     *                           cross-chain = bridgeTokenIn price, same-chain  = toToken price.
-     * @param swapRoute          Swap from paymentToken → bridgeTokenIn (cross) or toToken (same-chain).
-     *                           `swapRoute.tokenOut` must match the buy token (bridgeTokenIn or invoice.toToken).
-     *                           Pass router = address(0) to skip swap.
-     * @param bridgeExtraData    Bridge-specific parameters forwarded to KiraBridger.
-     * @param attestation        ABI-encoded `(uint256 validBefore, bytes signature)` where `signature` is a 65-byte
-     *                           ECDSA signature over EIP-712 `InvoiceAttestation(invoiceHash, validBefore)` by
-     *                           `attestationSigner`. Require `block.timestamp <= validBefore`.
+     * @param invoice The invoice being processed.
+     * @param params    Bundled payment path: token swept from the vault, optional swap and bridge, signed prices, attestation.
+     *                  See `ProcessInvoiceParams` natspec for field semantics.
      */
-    function processInvoice(
-        Invoice calldata invoice,
-        IERC20 paymentToken,
-        TokenAmount calldata bridgeTokenOut,
-        PriceData calldata paymentTokenPrice,
-        PriceData calldata secondTokenPrice,
-        SwapRoute calldata swapRoute,
-        bytes calldata bridgeExtraData,
-        bytes calldata attestation
-    ) external;
+    function processInvoice(Invoice calldata invoice, ProcessInvoiceParams calldata params) external;
 
     /**
      * @notice DESTINATION CHAIN. Relayer fronts invoice.toAmount of invoice.toToken immediately,
@@ -322,21 +313,10 @@ interface IKiraPayGateway {
      * @notice DESTINATION CHAIN. Pulls bridged funds from the invoice vault, then
      *         repays the fast-finisher (if any) or swaps and delivers to the recipient.
      * @param invoice              The invoice being claimed.
-     * @param bridgeTokenOut       The token and amount the bridge delivered to the vault.
-     * @param bridgeTokenOutPrice  Signed price for bridgeTokenOut.token.
-     * @param toTokenPrice         Signed price for invoice.toToken.
-     * @param swapRoute            Swap from bridgeToken → toToken; `tokenOut` must be invoice.toToken.
-     *                             Pass router = address(0) to skip swap (requires bridgeToken == toToken).
-     * @param attestation          Same encoding as `processInvoice` attestation.
+     * @param claimParams          Bundled claim inputs:
+     *                             bridgeTokenOut, bridgeTokenOutPrice, toTokenPrice, swapRoute, and attestation.
      */
-    function claimInvoice(
-        Invoice calldata invoice,
-        TokenAmount calldata bridgeTokenOut,
-        PriceData calldata bridgeTokenOutPrice,
-        PriceData calldata toTokenPrice,
-        SwapRoute calldata swapRoute,
-        bytes calldata attestation
-    ) external;
+    function claimInvoice(Invoice calldata invoice, ClaimInvoiceParams calldata claimParams) external;
 
     /**
      * @notice ANY CHAIN. Refunds all listed tokens from an expired invoice vault to invoice.refundAddress.
@@ -356,77 +336,40 @@ interface IKiraPayGateway {
      *         Reverts if the vault has expired (isVaultExpired returns true).
      * @dev The bridge recipient (landing address) is deterministic from BridgeLandingParams,
      *      so the relayer can compute it off-chain before calling.
-     * @param params             Reusable vault params identifying the vault.
-     * @param paymentToken       Token to sweep from the vault.
-     * @param paidAmount         Exact amount to sweep from the vault, taken from the deposit event off-chain.
-     *                           Pins the sweep to a single transfer event so concurrent deposits
-     *                           from other payers remain in the vault for their own transfer event.
-     *                           If swap is required, the paidAmount is the amountIn of the swap.
-     * @param bridgeTokenOut     Token and amount to deliver on the destination chain.
-     * @param relaySalt          Unique salt per transfer; prevents landing-address reuse.
-     * @param paymentTokenPrice  Signed price for paymentToken.
-     * @param secondTokenPrice   Signed price for swapRoute.tokenOut (must match that token).
-     * @param swapRoute          Swap from paymentToken → bridgeTokenIn (or toToken for same-chain); set `tokenOut` accordingly.
-     *                           When fees are active, swapRoute.amountIn remains the full paidAmount.
-     *                           Fee is deducted on destination settlement from the gross destination amount:
-     *                           fee = grossAmount * effectiveBps / 10_000, where effectiveBps is
-     *                           routedFeeBps for any path involving a swap or bridge, baseFeeBps otherwise.
-     * @param bridgeExtraData    Bridge-specific parameters forwarded to KiraBridger.
-     * @param attestation        ABI-encoded `(uint256 validBefore, bytes signature)` where `signature` is a 65-byte
-     *                           ECDSA signature over EIP-712 `VaultAttestation(paramHash, validBefore)` by
-     *                           `attestationSigner`, with `paramHash = keccak256(abi.encode(params))`.
-     *                           Require `block.timestamp <= validBefore`.
+     * @param vaultParams        Reusable vault params identifying the vault.
+     * @param processParams      Bundled transfer path inputs: swept token/amount, swap, bridge, and attestation.
+     *                           See `ProcessVaultTransferParams` natspec for field semantics.
      */
     function processVaultTransfer(
-        ReusableVaultParams calldata params,
-        IERC20 paymentToken,
-        uint256 paidAmount,
-        TokenAmount calldata bridgeTokenOut,
-        bytes32 relaySalt,
-        PriceData calldata paymentTokenPrice,
-        PriceData calldata secondTokenPrice,
-        SwapRoute calldata swapRoute,
-        bytes calldata bridgeExtraData,
-        bytes calldata attestation
+        ReusableVaultParams calldata vaultParams,
+        ProcessVaultTransferParams calldata processParams
     ) external;
 
     /**
      * @notice DESTINATION CHAIN. Relayer fronts amountToDeliver of params.toToken immediately, without waiting for bridge settlement.
      *         The relayer is repaid at claimVaultTransfer with the bridged funds.
      * @param landing              Identifies the specific transfer.
-     * @param params               Vault params that define the delivery target.
-     * @param amountToDeliver      Amount of params.toToken the relayer delivers now.
-     * @param bridgeTokenOutPrice  Signed price for bridgeTokenOut.token.
-     * @param toTokenPrice         Signed price for params.toToken.
-     * @param attestation          Same encoding as `processVaultTransfer` attestation.
+     * @param vaultParams          Vault params that define the delivery target.
+     * @param fastFinishVaultTransferParams Bundled fast-finish inputs:
+     *                                      amountToDeliver, bridgeTokenOutPrice, toTokenPrice, and attestation.
      */
     function fastFinishVaultTransfer(
         BridgeLandingParams calldata landing,
-        ReusableVaultParams calldata params,
-        uint256 amountToDeliver,
-        PriceData calldata bridgeTokenOutPrice,
-        PriceData calldata toTokenPrice,
-        bytes calldata attestation
+        ReusableVaultParams calldata vaultParams,
+        FastFinishVaultTransferParams calldata fastFinishVaultTransferParams
     ) external;
 
     /**
      * @notice DESTINATION CHAIN. Deploys (or reuses) the bridge landing, pulls the
      *         bridged funds, then repays the fast-finisher or swaps and delivers.
      * @param landing              Identifies the specific transfer.
-     * @param params               Vault params that define the delivery target.
-     * @param bridgeTokenOutPrice  Signed price for landing.bridgeTokenOut.token.
-     * @param toTokenPrice         Signed price for params.toToken.
-     * @param swapRoute            Swap from bridgeToken → toToken; `tokenOut` must be params.toToken.
-     *                             Pass router = address(0) to skip swap (requires bridgeToken == toToken).
-     * @param attestation          Same encoding as `processVaultTransfer` attestation.
+     * @param vaultParams          Vault params that define the delivery target.
+     * @param claimParams          Bundled claim path inputs: prices, optional swap route, and attestation.
      */
     function claimVaultTransfer(
         BridgeLandingParams calldata landing,
-        ReusableVaultParams calldata params,
-        PriceData calldata bridgeTokenOutPrice,
-        PriceData calldata toTokenPrice,
-        SwapRoute calldata swapRoute,
-        bytes calldata attestation
+        ReusableVaultParams calldata vaultParams,
+        ClaimVaultTransferParams calldata claimParams
     ) external;
 
     /**

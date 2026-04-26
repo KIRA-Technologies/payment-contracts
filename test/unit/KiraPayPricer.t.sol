@@ -2,6 +2,7 @@
 pragma solidity ^0.8.28;
 
 import {Test} from "forge-std/Test.sol";
+import {ECDSA} from "openzeppelin-contracts/contracts/utils/cryptography/ECDSA.sol";
 import {MessageHashUtils} from "openzeppelin-contracts/contracts/utils/cryptography/MessageHashUtils.sol";
 
 import {KiraPayPricer} from "../../src/core/KiraPayPricer.sol";
@@ -161,7 +162,7 @@ contract KiraPayPricerTest is Test {
     }
 
     /// @notice Random (r, s) pairs must never be accepted as valid.
-    ///         They may cause ECDSA library reverts (invalid curve point) — those are acceptable.
+    ///         If OZ ECDSA rejects a malformed signature, it must be one of the expected ECDSA errors.
     function testFuzz_validatePrice_tamperedSignature(bytes32 r, bytes32 s) public {
         // Keep s in the valid lower-half range; v=27 is always valid.
         vm.assume(uint256(s) > 0);
@@ -170,12 +171,18 @@ contract KiraPayPricerTest is Test {
         bytes memory sig = abi.encodePacked(r, s, uint8(27));
         PriceData memory pd = PriceData({token: token, priceUsd: 1e18, timestamp: block.timestamp, signature: sig});
 
-        // If r doesn't hit a valid secp256k1 curve point ecrecover returns 0 → ECDSA reverts.
-        // That is acceptable behaviour. What's NOT acceptable is returning true.
+        // Returning true is never acceptable for tampered signatures.
+        // Reverts are acceptable only if they are known ECDSA validation errors.
         try pricer.validatePrice(pd) returns (bool valid) {
             assertFalse(valid);
-        } catch {
-            // ECDSA library revert for degenerate inputs — fine.
+        } catch (bytes memory err) {
+            assertGe(err.length, 4);
+            bytes4 selector;
+            assembly ("memory-safe") {
+                selector := mload(add(err, 0x20))
+            }
+            bool isExpectedEcdsaError = selector == ECDSA.ECDSAInvalidSignature.selector;
+            assertTrue(isExpectedEcdsaError, "unexpected revert type");
         }
     }
 

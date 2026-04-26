@@ -9,6 +9,7 @@ import {KiraReusableVault} from "../../src/core/KiraReusableVault.sol";
 import {IKiraReusableVault} from "../../src/interfaces/IKiraReusableVault.sol";
 import {IKiraReusableVaultFactory} from "../../src/interfaces/IKiraReusableVaultFactory.sol";
 import {ReusableVaultParams} from "../../src/libraries/KiraPayTypes.sol";
+import {MockERC20} from "../base/MockContracts.sol";
 
 /// @notice Unit tests for KiraReusableVaultFactory (isolated).
 contract KiraReusableVaultFactoryTest is Test {
@@ -110,13 +111,34 @@ contract KiraReusableVaultFactoryTest is Test {
     /* ================ Reusability property ================ */
 
     function test_vault_reusable_multipleSweeps() public {
-        ReusableVaultParams memory params = _makeParams(makeAddr("merchant"));
+        address merchant = makeAddr("merchant");
+        MockERC20 token = new MockERC20("Test USDC", "tUSDC", 6);
+        ReusableVaultParams memory params = ReusableVaultParams({
+            toChainId: block.chainid,
+            userId: _TEST_USER_ID,
+            toToken: IERC20(address(token)),
+            toAddress: merchant,
+            refundAddress: FIXED_REFUND,
+            finalCallData: "",
+            expiresAt: block.timestamp + 1 hours
+        });
 
-        // Create vault and add funds
         IKiraReusableVault vault = factory.createReusableVault(params);
-        // The vault is reusable — it can be swept multiple times from the gateway
-        // (actual sweep testing is in KiraReusableVault.t.sol)
-        assertNotEq(address(vault), address(0));
+        token.mint(address(vault), 1000e6);
+
+        vm.prank(gateway);
+        uint256 firstSweep =
+            KiraReusableVault(payable(address(vault))).sweep(params, IERC20(address(token)), payable(merchant), 400e6);
+        assertEq(firstSweep, 400e6);
+        assertEq(token.balanceOf(merchant), 400e6);
+        assertEq(token.balanceOf(address(vault)), 600e6);
+
+        vm.prank(gateway);
+        uint256 secondSweep =
+            KiraReusableVault(payable(address(vault))).sweep(params, IERC20(address(token)), payable(merchant), 600e6);
+        assertEq(secondSweep, 600e6);
+        assertEq(token.balanceOf(merchant), 1000e6);
+        assertEq(token.balanceOf(address(vault)), 0);
     }
 
     /* ================ Fuzz ================ */
