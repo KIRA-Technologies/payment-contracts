@@ -21,6 +21,7 @@ contract InvoiceSameChainTest is BaseTest {
     }
 
     struct RoutedFeeBalances {
+        uint256 gatewayBefore;
         uint256 recipientBefore;
         uint256 refundBefore;
         uint256 collectorBefore;
@@ -36,6 +37,7 @@ contract InvoiceSameChainTest is BaseTest {
         _depositToInvoice(invoice, usdc, toAmount);
 
         uint256 recipientBefore = usdc.balanceOf(RECIPIENT);
+        uint256 gatewayBefore = usdc.balanceOf(address(gateway));
 
         // Verify that the invoic is UNSEEN
         assertEq(uint256(gateway.invoiceStates(keccak256(abi.encode(invoice)))), uint256(InvoiceState.UNSEEN));
@@ -46,7 +48,7 @@ contract InvoiceSameChainTest is BaseTest {
         );
 
         assertEq(usdc.balanceOf(RECIPIENT), recipientBefore + toAmount);
-        assertEq(usdc.balanceOf(address(gateway)), 0);
+        assertEq(usdc.balanceOf(address(gateway)), gatewayBefore);
     }
 
     function test_processInvoice_sameChain_noSwap_setsStateComplete() public {
@@ -87,6 +89,7 @@ contract InvoiceSameChainTest is BaseTest {
         Invoice memory invoice = _makeInvoice(usdc, toAmount);
         _depositToInvoice(invoice, usdc, deposit);
 
+        uint256 recipientBefore = usdc.balanceOf(RECIPIENT);
         uint256 refundBefore = usdc.balanceOf(REFUND_ADDR);
 
         vm.prank(RELAYER);
@@ -95,7 +98,7 @@ contract InvoiceSameChainTest is BaseTest {
         );
 
         // Recipient gets toAmount, surplus goes to refundAddress
-        assertEq(usdc.balanceOf(RECIPIENT), toAmount);
+        assertEq(usdc.balanceOf(RECIPIENT) - recipientBefore, toAmount);
         assertEq(usdc.balanceOf(REFUND_ADDR), refundBefore + 50e6);
     }
 
@@ -135,13 +138,8 @@ contract InvoiceSameChainTest is BaseTest {
 
         Invoice memory invoice = _makeInvoice(usdc, toAmount);
         _depositToInvoice(invoice, weth, amountIn);
-
-        // Build swap route: WETH → USDC, with minOut = toAmount
-        SwapRoute memory route = _makeSwapRoute(weth, amountIn, usdc, amountOut);
-
-        // Valid price data for slippage check
-        PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
-        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+        uint256 wethVaultBefore = weth.balanceOf(invoiceFactory.getInvoiceAddress(invoice));
+        uint256 recipientBefore = usdc.balanceOf(RECIPIENT);
 
         vm.prank(RELAYER);
         gateway.processInvoice(
@@ -149,18 +147,18 @@ contract InvoiceSameChainTest is BaseTest {
             _processInvoiceParams(
                 weth,
                 TokenAmount({token: IERC20(address(0)), amount: 0}),
-                wethPrice,
-                usdcPrice,
-                route,
+                _makePriceData(address(weth), ETH_PRICE),
+                _makePriceData(address(usdc), USDC_PRICE),
+                _makeSwapRoute(weth, amountIn, usdc, amountOut),
                 "",
                 _invoiceAttestation(invoice, block.timestamp + 365 days)
             )
         );
 
         // Recipient should get at least toAmount
-        assertGe(usdc.balanceOf(RECIPIENT), toAmount);
+        assertGe(usdc.balanceOf(RECIPIENT) - recipientBefore, toAmount);
         // WETH vault is empty
-        assertEq(weth.balanceOf(invoiceFactory.getInvoiceAddress(invoice)), 0);
+        assertEq(weth.balanceOf(invoiceFactory.getInvoiceAddress(invoice)), wethVaultBefore - amountIn);
     }
 
     function test_processInvoice_sameChain_withSwap_setsStateComplete() public {
@@ -201,9 +199,7 @@ contract InvoiceSameChainTest is BaseTest {
         invoice.finalCallData = abi.encode(address(mockHandler), handlerCalldata);
 
         _depositToInvoice(invoice, weth, amountIn);
-        SwapRoute memory route = _makeSwapRoute(weth, amountIn, usdc, 3000e6);
-        PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
-        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+        uint256 handlerBefore = usdc.balanceOf(address(mockHandler));
 
         vm.prank(RELAYER);
         gateway.processInvoice(
@@ -211,22 +207,23 @@ contract InvoiceSameChainTest is BaseTest {
             _processInvoiceParams(
                 weth,
                 TokenAmount({token: IERC20(address(0)), amount: 0}),
-                wethPrice,
-                usdcPrice,
-                route,
+                _makePriceData(address(weth), ETH_PRICE),
+                _makePriceData(address(usdc), USDC_PRICE),
+                _makeSwapRoute(weth, amountIn, usdc, 3000e6),
                 "",
                 _invoiceAttestation(invoice, block.timestamp + 365 days)
             )
         );
 
         // Handler received the tokens
-        assertGe(usdc.balanceOf(address(mockHandler)), toAmount);
+        assertGe(usdc.balanceOf(address(mockHandler)) - handlerBefore, toAmount);
     }
 
     function test_processInvoice_sameChain_noSwap_withFinalCall() public {
         uint256 toAmount = 100e6;
         bytes memory handlerCalldata = abi.encodeCall(MockPaymentHandler.handleERC20, (usdc, toAmount, ""));
         bytes memory finalCallData = abi.encode(address(mockHandler), handlerCalldata);
+        uint256 handlerBalanceBefore = usdc.balanceOf(address(mockHandler));
 
         Invoice memory invoice = Invoice({
             toChainId: block.chainid,
@@ -247,7 +244,7 @@ contract InvoiceSameChainTest is BaseTest {
             invoice, _defaultProcessInvoiceParams(usdc, _invoiceAttestation(invoice, block.timestamp + 365 days))
         );
 
-        assertEq(usdc.balanceOf(address(mockHandler)), toAmount);
+        assertEq(usdc.balanceOf(address(mockHandler)) - handlerBalanceBefore, toAmount);
     }
 
     /* ================ processInvoice — error cases ================ */
@@ -675,12 +672,13 @@ contract InvoiceSameChainTest is BaseTest {
         _depositToInvoice(invoice, usdc, 100e6);
 
         vm.warp(invoice.expiresAt);
+        uint256 refundBefore = usdc.balanceOf(REFUND_ADDR);
 
         // Anyone can call refundInvoice (no access control)
         vm.prank(makeAddr("anyone"));
         gateway.refundInvoice(invoice, usdc);
 
-        assertEq(usdc.balanceOf(REFUND_ADDR), 100e6);
+        assertEq(usdc.balanceOf(REFUND_ADDR) - refundBefore, 100e6);
     }
 
     /* ================ Fee tests ================ */
@@ -729,6 +727,7 @@ contract InvoiceSameChainTest is BaseTest {
         bytes memory attestation = _invoiceAttestation(invoice, block.timestamp + 365 days);
 
         RoutedFeeBalances memory balances = RoutedFeeBalances({
+            gatewayBefore: usdc.balanceOf(address(gateway)),
             recipientBefore: usdc.balanceOf(RECIPIENT),
             refundBefore: usdc.balanceOf(REFUND_ADDR),
             collectorBefore: usdc.balanceOf(address(feeManager))
@@ -742,7 +741,7 @@ contract InvoiceSameChainTest is BaseTest {
             )
         );
 
-        assertEq(usdc.balanceOf(address(gateway)), 0);
+        assertEq(usdc.balanceOf(address(gateway)), balances.gatewayBefore);
         assertEq(usdc.balanceOf(RECIPIENT), balances.recipientBefore + amounts.toAmount - amounts.expectedFee);
         assertEq(usdc.balanceOf(REFUND_ADDR), balances.refundBefore + (amounts.amountOut - amounts.toAmount));
         assertEq(usdc.balanceOf(address(feeManager)), balances.collectorBefore + amounts.expectedFee);

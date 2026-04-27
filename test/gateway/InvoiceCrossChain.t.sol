@@ -126,7 +126,7 @@ contract InvoiceCrossChainTest is BaseTest {
         );
 
         // Bridge adapter received the tokens
-        assertGe(bridgeToken.balanceOf(address(mockAdapter)), adapterBalBefore);
+        assertEq(bridgeToken.balanceOf(address(mockAdapter)) - adapterBalBefore, bridgeAmount);
     }
 
     function test_processInvoice_crossChain_noSwap_wrongPaymentToken_reverts() public {
@@ -301,6 +301,7 @@ contract InvoiceCrossChainTest is BaseTest {
         usdc.mint(vaultAddr, toAmount + 5e6); // bridge delivers a little extra
 
         uint256 recipientBefore = usdc.balanceOf(RECIPIENT);
+        uint256 refundBefore = usdc.balanceOf(REFUND_ADDR);
 
         vm.prank(RELAYER);
         gateway.claimInvoice(
@@ -316,7 +317,7 @@ contract InvoiceCrossChainTest is BaseTest {
 
         assertEq(usdc.balanceOf(RECIPIENT), recipientBefore + toAmount);
         // Surplus goes to refundAddress
-        assertEq(usdc.balanceOf(REFUND_ADDR), 5e6);
+        assertEq(usdc.balanceOf(REFUND_ADDR) - refundBefore, 5e6);
     }
 
     function test_claimInvoice_destinationChain_withFastFinish_relayerRepaid() public {

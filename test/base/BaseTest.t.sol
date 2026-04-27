@@ -2,9 +2,11 @@
 pragma solidity ^0.8.28;
 
 import {Test} from "forge-std/Test.sol";
+import {console} from "forge-std/console.sol";
 import {MessageHashUtils} from "openzeppelin-contracts/contracts/utils/cryptography/MessageHashUtils.sol";
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 import {Clones} from "openzeppelin-contracts/contracts/proxy/Clones.sol";
+import {ERC1967Proxy} from "openzeppelin-contracts/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 
 import {KiraPayGateway} from "../../src/core/KiraPayGateway.sol";
 import {KiraSwapExecutor} from "../../src/core/KiraSwapExecutor.sol";
@@ -12,11 +14,14 @@ import {KiraPayPricer} from "../../src/core/KiraPayPricer.sol";
 import {KiraInvoiceFactory} from "../../src/core/KiraInvoiceFactory.sol";
 import {KiraReusableVaultFactory} from "../../src/core/KiraReusableVaultFactory.sol";
 import {KiraBridger} from "../../src/core/KiraBridger.sol";
+import {KiraAcrossBridger} from "../../src/core/KiraAcrossBridger.sol";
 import {ProtocolFeeManager} from "../../src/core/ProtocolFeeManager.sol";
 import {KiraUserRegistry} from "../../src/core/KiraUserRegistry.sol";
 
 import {IProtocolFeeManager} from "../../src/interfaces/IProtocolFeeManager.sol";
+import {IKiraBridger} from "../../src/interfaces/IKiraBridger.sol";
 import {PriceData} from "../../src/interfaces/IKiraPayPricer.sol";
+import {IV3SpokePool} from "../../src/bridgers/IV3SpokePool.sol";
 
 import {
     Invoice,
@@ -28,18 +33,71 @@ import {
 } from "../../src/libraries/KiraPayTypes.sol";
 import {TokenAmount} from "../../src/libraries/TokenUtils.sol";
 
-import {ERC1967Proxy} from "openzeppelin-contracts/contracts/proxy/ERC1967/ERC1967Proxy.sol";
-
 import {MockERC20, MockSwapRouter, MockBridgeAdapter, MockPaymentHandler} from "./MockContracts.sol";
 
 /// @notice Base test contract. Deploys the full Kira stack with mock dependencies.
 /// All test files should inherit from this contract.
 ///
-/// Fork mode: set BASE_RPC_URL env var to run against a live Base network fork.
-///   forge test --fork-url $BASE_RPC_URL
-///   FORK_URL=<rpc> forge test
+/// -----------------------------------------------------------------
+/// Environments
+/// -----------------------------------------------------------------
+///   LOCAL (default) — mock ERC20 tokens, no network fork.
+///   BASE_MAINNET    — forks Base mainnet, uses real USDC/WETH. Requires BASE_RPC_URL.
+///   ETH_MAINNET     — forks Ethereum mainnet, uses real USDC/WETH. Requires ETH_RPC_URL.
+///
+/// Select via the TEST_ENV environment variable:
+///   TEST_ENV=BASE_MAINNET BASE_RPC_URL=<rpc> forge test
+///   TEST_ENV=ETH_MAINNET  ETH_RPC_URL=<rpc>  forge test
+///
+/// A child contract may also pre-set `currentEnv` before calling super.setUp()
+/// to force a specific environment programmatically.
+///
+/// -----------------------------------------------------------------
+/// Fork mode notes
+/// -----------------------------------------------------------------
+///   • deal() is used instead of MockERC20.mint() in fork mode.
+///   • Kira contracts are always deployed fresh (they are not on mainnet yet).
+///   • Mock periphery (router, bridge adapter, payment handler) is also deployed
+///     fresh — wiring in real DEX/bridge adapters is left to specific tests.
+///   • activeDstChainId replaces the hardcoded DEST_CHAIN_ID constant for
+///     cross-chain helpers. On a Base fork block.chainid == 8453 == DEST_CHAIN_ID,
+///     which would make every cross-chain invoice appear same-chain; activeDstChainId
+///     is set to 1 on Base and 8453 on Ethereum to avoid the collision.
+///   • Use _makeFlowCrossChainInvoice() / _makeFlowCrossChainVaultParams() in tests
+///     that must work across all three environments.
 abstract contract BaseTest is Test {
     using MessageHashUtils for bytes32;
+
+    /* ================ Environment switch ================ */
+
+    enum TestingEnv {
+        LOCAL,
+        BASE_MAINNET,
+        ETH_MAINNET
+    }
+
+    /// Resolved in setUp(). May be pre-set by a child contract before calling super.setUp().
+    TestingEnv internal currentEnv;
+
+    uint256 internal baseForkId;
+    uint256 internal ethForkId;
+
+    /// Fork-aware destination chain ID for cross-chain test helpers.
+    /// LOCAL: 8453 | BASE_MAINNET: 1 | ETH_MAINNET: 8453
+    uint256 internal activeDstChainId;
+
+    /* ================ Well-known mainnet token addresses ================ */
+
+    address internal constant USDC_ON_BASE = 0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913;
+    address internal constant WETH_ON_BASE = 0x4200000000000000000000000000000000000006;
+
+    address internal constant USDC_ON_ETH = 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48;
+    address internal constant WETH_ON_ETH = 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2;
+
+    // Across Protocol V3 SpokePool addresses.
+    // Both chains deploy the same contract address via CREATE2.
+    address internal constant SPOKE_POOL_ON_BASE = 0x09aea4b2242abC8bb4BB78D537A67a245A7bEC64;
+    address internal constant SPOKE_POOL_ON_ETH = 0x5c7BCd6E7De5423a257D81B442095A1a6ced35C5;
 
     /* ================ Constants ================ */
 
@@ -76,7 +134,8 @@ abstract contract BaseTest is Test {
     /// @notice Merchant user id used in tests for `Invoice.userId` / `ReusableVaultParams.userId` and fee config.
     bytes32 internal constant USER_ID = bytes32(uint256(1));
 
-    // Destination chain for cross-chain tests (different from block.chainid which defaults to 31337)
+    // Destination chain for cross-chain tests (different from block.chainid which defaults to 8453).
+    // NOTE: in fork mode use activeDstChainId instead — on a Base fork this constant equals block.chainid.
     uint256 internal constant DEST_CHAIN_ID = 8453; // Base mainnet
 
     /* ================ Deployed Contracts ================ */
@@ -99,34 +158,144 @@ abstract contract BaseTest is Test {
     MockBridgeAdapter internal mockAdapter;
     MockPaymentHandler internal mockHandler;
 
+    // Real Across adapter — deployed only in fork environments (null in LOCAL).
+    KiraAcrossBridger internal acrossBridger;
+
     /* ================ Setup ================ */
 
     function setUp() public virtual {
+        // Honour a pre-set env; otherwise resolve from TEST_ENV, defaulting to LOCAL.
+        if (currentEnv == TestingEnv.LOCAL) {
+            string memory name = vm.envOr("TEST_ENV", string("LOCAL"));
+            if (_strEq(name, "BASE_MAINNET")) currentEnv = TestingEnv.BASE_MAINNET;
+            else if (_strEq(name, "ETH_MAINNET")) currentEnv = TestingEnv.ETH_MAINNET;
+        }
+        _setupEnvironment(currentEnv);
+    }
+
+    function _setupEnvironment(TestingEnv env) internal virtual {
+        if (env == TestingEnv.LOCAL) {
+            activeDstChainId = DEST_CHAIN_ID;
+            _deployLocalStack();
+            console.log("Start testing on local");
+        } else if (env == TestingEnv.BASE_MAINNET) {
+            baseForkId = vm.createFork(vm.envString("BASE_RPC_URL"));
+            vm.selectFork(baseForkId);
+            activeDstChainId = 1; // Ethereum is the cross-chain target from Base
+            _deployForkStack(USDC_ON_BASE, WETH_ON_BASE, USDC_ON_BASE, activeDstChainId);
+            // Deploy KiraAcrossBridger pointing at the real Base SpokePool.
+            // Route: USDC_ON_BASE in/out — single-fork simulation uses the same token address
+            // on both sides; the SpokePool validates only the input-token route.
+            _deployAcrossBridger(SPOKE_POOL_ON_BASE, activeDstChainId, USDC_ON_BASE, USDC_ON_BASE);
+            assertEq(vm.activeFork(), baseForkId);
+            console.log("Start testing on Base mainnet");
+        } else if (env == TestingEnv.ETH_MAINNET) {
+            ethForkId = vm.createFork(vm.envString("ETH_RPC_URL"));
+            vm.selectFork(ethForkId);
+            activeDstChainId = 8453; // Base is the cross-chain target from Ethereum
+            _deployForkStack(USDC_ON_ETH, WETH_ON_ETH, USDC_ON_ETH, activeDstChainId);
+            // Deploy KiraAcrossBridger pointing at the real Ethereum SpokePool.
+            _deployAcrossBridger(SPOKE_POOL_ON_ETH, activeDstChainId, USDC_ON_ETH, USDC_ON_ETH);
+            assertEq(vm.activeFork(), ethForkId);
+            console.log("Start testing on Ethereum mainnet");
+        } else {
+            revert("BaseTest: unknown TestingEnv");
+        }
+    }
+
+    // -----------------------------------------------------------------
+    // LOCAL stack — mock tokens + MockERC20.mint() for funding
+    // -----------------------------------------------------------------
+
+    function _deployLocalStack() internal {
         signerAddr = vm.addr(SIGNER_PK);
         attestationSignerAddr = vm.addr(ATTESTATION_SIGNER_PK);
 
-        // -------------------------------------------------------
-        // Deploy mock tokens
-        // -------------------------------------------------------
         usdc = new MockERC20("USD Coin", "USDC", 6);
         weth = new MockERC20("Wrapped Ether", "WETH", 18);
         bridgeToken = new MockERC20("Bridge USDC", "bUSDC", 6);
 
-        // -------------------------------------------------------
-        // Deploy core contracts — gateway address is predicted
-        // before deployment to satisfy circular dependency.
-        //
-        // Deploy order:
-        //   nonce+0: feeManager
-        //   nonce+1: registryImpl
-        //   nonce+2: registryProxy (ERC1967)
-        //   nonce+3: pricer
-        //   nonce+4: executor
-        //   nonce+5: kiraBridger
-        //   nonce+6: invoiceFactory
-        //   nonce+7: vaultFactory
-        //   nonce+8: gateway
-        // -------------------------------------------------------
+        _deployKiraStack();
+        _deployMockPeriphery();
+
+        usdc.mint(address(mockRouter), 1_000_000e6);
+        weth.mint(address(mockRouter), 1_000e18);
+        bridgeToken.mint(address(mockRouter), 1_000_000e6);
+        vm.deal(address(mockRouter), 1_000 ether);
+
+        _configureRoles(DEST_CHAIN_ID);
+
+        usdc.mint(PAYER, 100_000e6);
+        weth.mint(PAYER, 100e18);
+        bridgeToken.mint(PAYER, 100_000e6);
+        vm.deal(PAYER, 100 ether);
+
+        usdc.mint(RELAYER, 100_000e6);
+        weth.mint(RELAYER, 100e18);
+        vm.deal(RELAYER, 100 ether);
+        vm.prank(RELAYER);
+        usdc.approve(address(gateway), type(uint256).max);
+        vm.prank(RELAYER);
+        weth.approve(address(gateway), type(uint256).max);
+    }
+
+    // -----------------------------------------------------------------
+    // FORK stack — real token addresses + deal() for funding
+    // -----------------------------------------------------------------
+
+    /// @notice Deploys a complete Kira stack on the active fork.
+    ///         usdc/weth/bridgeToken are cast to the supplied mainnet addresses;
+    ///         deal() patches their balanceOf storage directly.
+    function _deployForkStack(address usdcAddr, address wethAddr, address bridgeTokenAddr, uint256 dstChainId)
+        internal
+    {
+        signerAddr = vm.addr(SIGNER_PK);
+        attestationSignerAddr = vm.addr(ATTESTATION_SIGNER_PK);
+
+        // Cast real addresses — mint() is never called on these in fork mode.
+        usdc = MockERC20(usdcAddr);
+        weth = MockERC20(wethAddr);
+        bridgeToken = MockERC20(bridgeTokenAddr);
+
+        _deployKiraStack();
+        _deployMockPeriphery();
+
+        deal(usdcAddr, address(mockRouter), 1_000_000e6);
+        deal(wethAddr, address(mockRouter), 1_000e18);
+        if (bridgeTokenAddr != usdcAddr) deal(bridgeTokenAddr, address(mockRouter), 1_000_000e6);
+        vm.deal(address(mockRouter), 1_000 ether);
+
+        _configureRoles(dstChainId);
+
+        deal(usdcAddr, PAYER, 100_000e6);
+        deal(wethAddr, PAYER, 100e18);
+        if (bridgeTokenAddr != usdcAddr) deal(bridgeTokenAddr, PAYER, 100_000e6);
+        vm.deal(PAYER, 100 ether);
+
+        deal(usdcAddr, RELAYER, 100_000e6);
+        deal(wethAddr, RELAYER, 100e18);
+        vm.deal(RELAYER, 100 ether);
+        vm.prank(RELAYER);
+        usdc.approve(address(gateway), type(uint256).max);
+        vm.prank(RELAYER);
+        weth.approve(address(gateway), type(uint256).max);
+    }
+
+    // -----------------------------------------------------------------
+    // Shared deployment helpers
+    // -----------------------------------------------------------------
+
+    /// @notice Deploys the full Kira contract stack.
+    ///         Must be called after usdc/weth/bridgeToken are set (local or fork addresses).
+    ///
+    ///         Nonce-based gateway address prediction works regardless of how many
+    ///         contracts were deployed before this call, because deployerNonce is
+    ///         captured immediately before the first deployment here:
+    ///
+    ///           nonce+0 feeManager    | nonce+1 registryImpl  | nonce+2 registryProxy
+    ///           nonce+3 pricer        | nonce+4 executor       | nonce+5 kiraBridger
+    ///           nonce+6 invoiceFactory | nonce+7 vaultFactory  | nonce+8 gateway
+    function _deployKiraStack() internal {
         uint256 deployerNonce = vm.getNonce(address(this));
         feeManager = new ProtocolFeeManager(OWNER, FEE_COLLECTOR);
         {
@@ -161,44 +330,49 @@ abstract contract BaseTest is Test {
         feeManager.setRegistrar(address(userRegistry));
         userRegistry.addUser(USER_ID, PAYER, RECIPIENT, address(usdc), block.chainid, 0, 0);
         vm.stopPrank();
+    }
 
-        // -------------------------------------------------------
-        // Deploy mock periphery
-        // -------------------------------------------------------
+    /// @notice Deploys MockSwapRouter, MockBridgeAdapter, MockPaymentHandler.
+    ///         Must be called after bridgeToken is set.
+    function _deployMockPeriphery() internal {
         mockRouter = new MockSwapRouter();
         mockAdapter = new MockBridgeAdapter(address(bridgeToken), 100e6);
         mockHandler = new MockPaymentHandler();
+    }
 
-        // Fund mock router with tokens so it can fulfil swaps
-        usdc.mint(address(mockRouter), 1_000_000e6);
-        weth.mint(address(mockRouter), 1_000e18);
-        bridgeToken.mint(address(mockRouter), 1_000_000e6);
-        vm.deal(address(mockRouter), 1_000 ether);
-
-        // -------------------------------------------------------
-        // Configure roles
-        // -------------------------------------------------------
+    /// @notice Grants relayer role, whitelists router/handler, registers bridge adapter.
+    function _configureRoles(uint256 dstChainId) internal {
         vm.startPrank(OWNER);
         gateway.setRelayer(RELAYER, true);
         executor.addRouter(address(mockRouter));
         executor.addHandler(address(mockHandler));
-        kiraBridger.setChainAdapter(DEST_CHAIN_ID, mockAdapter);
+        kiraBridger.setChainAdapter(dstChainId, mockAdapter);
         vm.stopPrank();
+    }
 
-        // Give payer tokens
-        usdc.mint(PAYER, 100_000e6);
-        weth.mint(PAYER, 100e18);
-        bridgeToken.mint(PAYER, 100_000e6);
-        vm.deal(PAYER, 100 ether);
-
-        // Give relayer tokens for fast-finish scenarios
-        usdc.mint(RELAYER, 100_000e6);
-        weth.mint(RELAYER, 100e18);
-        vm.deal(RELAYER, 100 ether);
-        vm.prank(RELAYER);
-        usdc.approve(address(gateway), type(uint256).max);
-        vm.prank(RELAYER);
-        weth.approve(address(gateway), type(uint256).max);
+    /// @notice Deploys KiraAcrossBridger with a zero-fee route for `dstChainId` and registers it
+    ///         as the chain adapter, replacing the mockAdapter wired by _configureRoles.
+    ///         Called only in fork environments after _configureRoles.
+    ///
+    ///         Both bridgeTokenIn and bridgeTokenOut are set to the same stablecoin address.
+    ///         A single-fork simulation keeps a single token namespace; the SpokePool validates
+    ///         the inputToken+destinationChainId route, not the outputToken.
+    function _deployAcrossBridger(
+        address spokePoolAddr,
+        uint256 dstChainId,
+        address bridgeTokenInAddr,
+        address bridgeTokenOutAddr
+    ) internal {
+        uint256[] memory chainIds = new uint256[](1);
+        chainIds[0] = dstChainId;
+        KiraAcrossBridger.AcrossBridgeRoute[] memory routes = new KiraAcrossBridger.AcrossBridgeRoute[](1);
+        routes[0] = KiraAcrossBridger.AcrossBridgeRoute({
+            bridgeTokenIn: bridgeTokenInAddr, bridgeTokenOut: bridgeTokenOutAddr, pctFee: 0, flatFee: 0
+        });
+        acrossBridger =
+            new KiraAcrossBridger(IV3SpokePool(spokePoolAddr), address(kiraBridger), address(weth), chainIds, routes);
+        vm.prank(OWNER);
+        kiraBridger.setChainAdapter(dstChainId, IKiraBridger(address(acrossBridger)));
     }
 
     /* ================ Price Signing Helpers ================ */
@@ -271,10 +445,27 @@ abstract contract BaseTest is Test {
         });
     }
 
-    /// @notice Builds a cross-chain invoice.
+    /// @notice Builds a cross-chain invoice (toChainId = DEST_CHAIN_ID = 8453).
+    ///         In fork mode use _makeFlowCrossChainInvoice() to avoid chainid collision.
     function _makeCrossChainInvoice(IERC20 toToken, uint256 toAmount) internal view returns (Invoice memory) {
         return Invoice({
             toChainId: DEST_CHAIN_ID,
+            userId: USER_ID,
+            recipientAddress: RECIPIENT,
+            toToken: toToken,
+            toAmount: toAmount,
+            refundAddress: REFUND_ADDR,
+            nonce: 1,
+            expiresAt: block.timestamp + 1 hours,
+            finalCallData: ""
+        });
+    }
+
+    /// @notice Builds a cross-chain invoice using activeDstChainId.
+    ///         Safe to use in all three environments (LOCAL, BASE_MAINNET, ETH_MAINNET).
+    function _makeFlowCrossChainInvoice(IERC20 toToken, uint256 toAmount) internal view returns (Invoice memory) {
+        return Invoice({
+            toChainId: activeDstChainId,
             userId: USER_ID,
             recipientAddress: RECIPIENT,
             toToken: toToken,
@@ -335,10 +526,25 @@ abstract contract BaseTest is Test {
         });
     }
 
-    /// @notice Builds a cross-chain reusable vault.
+    /// @notice Builds a cross-chain reusable vault (toChainId = DEST_CHAIN_ID = 8453).
+    ///         In fork mode use _makeFlowCrossChainVaultParams() to avoid chainid collision.
     function _makeCrossChainVaultParams(IERC20 toToken) internal view returns (ReusableVaultParams memory) {
         return ReusableVaultParams({
             toChainId: DEST_CHAIN_ID,
+            userId: USER_ID,
+            toToken: toToken,
+            toAddress: RECIPIENT,
+            refundAddress: REFUND_ADDR,
+            finalCallData: "",
+            expiresAt: block.timestamp + 1 hours
+        });
+    }
+
+    /// @notice Builds a cross-chain vault using activeDstChainId.
+    ///         Safe to use in all three environments (LOCAL, BASE_MAINNET, ETH_MAINNET).
+    function _makeFlowCrossChainVaultParams(IERC20 toToken) internal view returns (ReusableVaultParams memory) {
+        return ReusableVaultParams({
+            toChainId: activeDstChainId,
             userId: USER_ID,
             toToken: toToken,
             toAddress: RECIPIENT,
@@ -583,5 +789,52 @@ abstract contract BaseTest is Test {
             )
         );
         return MessageHashUtils.toTypedDataHash(domainSeparator, structHash);
+    }
+
+    /* ================ Across bridge helpers ================ */
+
+    /// @notice Returns the `bridgeExtraData` bytes for `processInvoice` / `processVaultTransfer`.
+    ///         LOCAL: empty (MockBridgeAdapter ignores extra data).
+    ///         Fork:  ABI-encoded KiraAcrossBridger.ExtraData with a fresh quote timestamp
+    ///                and a 6-hour fill deadline — satisfies the real SpokePool's validity checks.
+    function _bridgeExtraData() internal view returns (bytes memory) {
+        if (currentEnv == TestingEnv.LOCAL) return "";
+        return abi.encode(
+            KiraAcrossBridger.ExtraData({
+                exclusiveRelayer: address(0),
+                quoteTimestamp: uint32(block.timestamp),
+                fillDeadline: uint32(block.timestamp + 6 hours),
+                exclusivityDeadline: 0,
+                message: ""
+            })
+        );
+    }
+
+    /// @notice No-swap vault transfer params that carry the correct bridge extra data.
+    ///         Drop-in replacement for _defaultProcessVaultTransferParams in cross-chain vault tests.
+    function _crossChainVaultTransferParams(
+        IERC20 paymentToken,
+        uint256 paidAmount,
+        TokenAmount memory bridgeTokenOut,
+        bytes32 relaySalt,
+        bytes memory attestation
+    ) internal view returns (ProcessVaultTransferParams memory) {
+        return _processVaultTransferParams(
+            paymentToken,
+            paidAmount,
+            bridgeTokenOut,
+            relaySalt,
+            _emptyPriceData(),
+            _emptyPriceData(),
+            _noSwapRoute(),
+            _bridgeExtraData(),
+            attestation
+        );
+    }
+
+    /* ================ Utilities ================ */
+
+    function _strEq(string memory a, string memory b) internal pure returns (bool) {
+        return keccak256(bytes(a)) == keccak256(bytes(b));
     }
 }

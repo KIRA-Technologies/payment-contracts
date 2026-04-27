@@ -222,6 +222,7 @@ contract VaultSameChainTest is BaseTest {
         });
 
         _depositToVault(params, usdc, paidAmount);
+        uint256 handlerBefore = usdc.balanceOf(address(mockHandler));
 
         vm.prank(RELAYER);
         gateway.processVaultTransfer(
@@ -239,7 +240,7 @@ contract VaultSameChainTest is BaseTest {
             })
         );
 
-        assertEq(usdc.balanceOf(address(mockHandler)), paidAmount);
+        assertEq(usdc.balanceOf(address(mockHandler)) - handlerBefore, paidAmount);
     }
 
     /* ================ processVaultTransfer — error cases ================ */
@@ -377,6 +378,37 @@ contract VaultSameChainTest is BaseTest {
         );
     }
 
+    function test_processVaultTransfer_sameChain_sameSalt_landingAlreadyClaimed_reverts() public {
+        uint256 paidAmount = 100e6;
+        ReusableVaultParams memory params = _makeVaultParams(usdc);
+        bytes memory attestation = _vaultAttestation(params, block.timestamp + 365 days);
+
+        // First call with salt 0 — succeeds, marks landingClaimed[addr] = true.
+        _depositToVault(params, usdc, paidAmount);
+        vm.prank(RELAYER);
+        gateway.processVaultTransfer(
+            params,
+            _defaultProcessVaultTransferParams(
+                usdc, paidAmount, TokenAmount({token: IERC20(address(0)), amount: 0}), bytes32(0), attestation
+            )
+        );
+
+        // Second deposit with the SAME salt — deterministic landing address collides.
+        _depositToVault(params, usdc, paidAmount);
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.LandingAlreadyClaimed.selector);
+        gateway.processVaultTransfer(
+            params,
+            _defaultProcessVaultTransferParams(
+                usdc,
+                paidAmount,
+                TokenAmount({token: IERC20(address(0)), amount: 0}),
+                bytes32(0), // same salt → same landing address
+                attestation
+            )
+        );
+    }
+
     /* ================ refundVault ================ */
 
     function test_refundVault_success_singleToken() public {
@@ -402,11 +434,13 @@ contract VaultSameChainTest is BaseTest {
         IERC20[] memory tokens = new IERC20[](2);
         tokens[0] = usdc;
         tokens[1] = weth;
+        uint256 refundUsdcBefore = usdc.balanceOf(REFUND_ADDR);
+        uint256 refundWethBefore = weth.balanceOf(REFUND_ADDR);
 
         gateway.refundVault(params, tokens);
 
-        assertEq(usdc.balanceOf(REFUND_ADDR), 100e6);
-        assertEq(weth.balanceOf(REFUND_ADDR), 1e18);
+        assertEq(usdc.balanceOf(REFUND_ADDR) - refundUsdcBefore, 100e6);
+        assertEq(weth.balanceOf(REFUND_ADDR) - refundWethBefore, 1e18);
     }
 
     function test_refundVault_success_eth() public {
@@ -452,12 +486,13 @@ contract VaultSameChainTest is BaseTest {
 
         IERC20[] memory tokens = new IERC20[](1);
         tokens[0] = usdc;
+        uint256 refundBefore = usdc.balanceOf(REFUND_ADDR);
 
         // No access control on refundVault
         vm.prank(makeAddr("anyone"));
         gateway.refundVault(params, tokens);
 
-        assertEq(usdc.balanceOf(REFUND_ADDR), 100e6);
+        assertEq(usdc.balanceOf(REFUND_ADDR) - refundBefore, 100e6);
     }
 
     function test_refundVault_emptyVault_noRevert() public {

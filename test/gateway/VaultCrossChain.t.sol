@@ -500,6 +500,50 @@ contract VaultCrossChainTest is BaseTest {
         );
     }
 
+    function test_fastFinishVaultTransfer_bridgeTokenPriceMismatch_reverts() public {
+        // bridgeTokenOutPrice.token must match landing.bridgeTokenOut.token (usdc).
+        // Passing a weth price for the bridge token triggers the first TokenMismatch guard.
+        uint256 bridgeAmount = 500e6;
+        ReusableVaultParams memory params = _makeVaultParams(usdc);
+        address vaultAddr = address(vaultFactory.createReusableVault(params));
+        BridgeLandingParams memory landing = _makeLandingParams(vaultAddr, bytes32(uint256(20)), usdc, bridgeAmount);
+
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.TokenMismatch.selector);
+        gateway.fastFinishVaultTransfer(
+            landing,
+            params,
+            FastFinishVaultTransferParams({
+                amountToDeliver: bridgeAmount,
+                bridgeTokenOutPrice: _makePriceData(address(weth), ETH_PRICE), // wrong: weth ≠ usdc
+                toTokenPrice: _makePriceData(address(usdc), USDC_PRICE),
+                attestation: _vaultAttestation(params, block.timestamp + 365 days)
+            })
+        );
+    }
+
+    function test_fastFinishVaultTransfer_toTokenPriceMismatch_reverts() public {
+        // toTokenPrice.token must match vaultParams.toToken (usdc).
+        // Passing a weth price for the delivery token triggers the second TokenMismatch guard.
+        uint256 bridgeAmount = 500e6;
+        ReusableVaultParams memory params = _makeVaultParams(usdc); // toToken = usdc
+        address vaultAddr = address(vaultFactory.createReusableVault(params));
+        BridgeLandingParams memory landing = _makeLandingParams(vaultAddr, bytes32(uint256(21)), usdc, bridgeAmount);
+
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.TokenMismatch.selector);
+        gateway.fastFinishVaultTransfer(
+            landing,
+            params,
+            FastFinishVaultTransferParams({
+                amountToDeliver: bridgeAmount,
+                bridgeTokenOutPrice: _makePriceData(address(usdc), USDC_PRICE),
+                toTokenPrice: _makePriceData(address(weth), ETH_PRICE), // wrong: weth ≠ usdc
+                attestation: _vaultAttestation(params, block.timestamp + 365 days)
+            })
+        );
+    }
+
     /* ================ claimVaultTransfer — destination chain simulation ================ */
 
     function test_claimVaultTransfer_noFastFinish_noSwap_delivers() public {

@@ -4,7 +4,7 @@ pragma solidity ^0.8.28;
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 import {IKiraBridger} from "./IKiraBridger.sol";
 import {IKiraInvoiceFactory} from "./IKiraInvoiceFactory.sol";
-import {IKiraPayPricer, PriceData} from "./IKiraPayPricer.sol";
+import {IKiraPayPricer} from "./IKiraPayPricer.sol";
 import {IProtocolFeeManager} from "./IProtocolFeeManager.sol";
 import {IKiraReusableVaultFactory} from "./IKiraReusableVaultFactory.sol";
 import {IKiraSwapExecutor} from "./IKiraSwapExecutor.sol";
@@ -17,10 +17,8 @@ import {
     ClaimVaultTransferParams,
     FastFinishVaultTransferParams,
     ReusableVaultParams,
-    SwapRoute,
     BridgeLandingParams
 } from "../libraries/KiraPayTypes.sol";
-import {TokenAmount} from "../libraries/TokenUtils.sol";
 
 /// @notice Status of an invoice (per chain).
 /// @dev An invoice can have different statuses before and after bridging.
@@ -319,7 +317,9 @@ interface IKiraPayGateway {
     function claimInvoice(Invoice calldata invoice, ClaimInvoiceParams calldata claimParams) external;
 
     /**
-     * @notice ANY CHAIN. Refunds all listed tokens from an expired invoice vault to invoice.refundAddress.
+     * @notice Refunds all listed tokens from an expired invoice vault to invoice.refundAddress.
+     * @dev The function does not check the source chain id, so it can be called on any chain. However,
+     *      there is no interest in calling this function on a chain other than the source chain or the destination chain.
      * @dev NOT gated by whenNotPaused — refunds must remain callable even when the gateway is paused.
      *      If processInvoice has already set the state to PROCESSING, the bridge is in-flight;
      *      use the bridge's native refund mechanism instead.

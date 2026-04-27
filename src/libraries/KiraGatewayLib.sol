@@ -26,7 +26,7 @@ library KiraGatewayLib {
         uint256 defaultSlippageBps;
     }
 
-    /// @notice Same-chain invoice processing inputs grouped to reduce stack pressure.
+    /// @notice Same-chain invoice processing inputs.
     struct ProcessInvoiceSameChainParams {
         IERC20 paymentToken;
         address fastFinisher;
@@ -36,14 +36,14 @@ library KiraGatewayLib {
         uint256 availableAmount;
     }
 
-    /// @notice Destination-chain `claimInvoice` path inputs grouped to reduce stack pressure.
+    /// @notice Destination-chain `claimInvoice` path inputs.
     struct ClaimInvoiceBridgedParams {
         TokenAmount bridgeTokenOut;
         address fastFinisher;
         uint256 availableAmount;
     }
 
-    /// @notice Cross-chain invoice processing inputs grouped to reduce stack pressure.
+    /// @notice Cross-chain invoice processing inputs.
     struct ProcessInvoiceCrossChainParams {
         address invoiceVaultAddr;
         IERC20 paymentToken;
@@ -55,7 +55,7 @@ library KiraGatewayLib {
         uint256 availableAmount;
     }
 
-    /// @notice Cross-chain reusable-vault processing inputs grouped to reduce stack pressure.
+    /// @notice Cross-chain reusable-vault processing inputs.
     struct ProcessVaultTransferCrossChainParams {
         IERC20 paymentToken;
         TokenAmount bridgeTokenOut;
@@ -67,7 +67,7 @@ library KiraGatewayLib {
         uint256 availableAmount;
     }
 
-    /// @notice Same-chain reusable-vault processing inputs grouped to reduce stack pressure.
+    /// @notice Same-chain reusable-vault processing inputs.
     struct ProcessVaultTransferSameChainParams {
         IERC20 paymentToken;
         address fastFinisher;
@@ -514,7 +514,7 @@ library KiraGatewayLib {
         uint256 amountBeforeFee,
         bool isRouted,
         bytes32 userId
-    ) public returns (uint256 netAmount) {
+    ) internal returns (uint256 netAmount) {
         netAmount = amountBeforeFee;
         if (address(cfg.feeManager) == address(0)) return netAmount;
         uint256 fee = cfg.feeManager.computeFee(amountBeforeFee, isRouted, userId);
@@ -534,7 +534,7 @@ library KiraGatewayLib {
         address recipient,
         bytes memory finalCallData,
         uint256 toAmount
-    ) public returns (bool finalCallSuccess) {
+    ) internal returns (bool finalCallSuccess) {
         if (finalCallData.length > 0) {
             TokenUtils.transfer(token, payable(address(cfg.executor)), toAmount);
             finalCallSuccess = cfg.executor.executeFinalCall(finalCallData, token, toAmount, payable(recipient));

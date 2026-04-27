@@ -10,7 +10,7 @@ import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 import {IKiraBridger} from "../interfaces/IKiraBridger.sol";
 import {IKiraPayGateway, InvoiceState} from "../interfaces/IKiraPayGateway.sol";
 import {IKiraUserRegistry} from "../interfaces/IKiraUserRegistry.sol";
-import {IKiraPayPricer, PriceData} from "../interfaces/IKiraPayPricer.sol";
+import {IKiraPayPricer} from "../interfaces/IKiraPayPricer.sol";
 import {IProtocolFeeManager} from "../interfaces/IProtocolFeeManager.sol";
 import {IKiraSwapExecutor} from "../interfaces/IKiraSwapExecutor.sol";
 import {IKiraBridgeLanding} from "../interfaces/IKiraBridgeLanding.sol";
@@ -29,7 +29,6 @@ import {
     ClaimVaultTransferParams,
     FastFinishVaultTransferParams,
     ReusableVaultParams,
-    SwapRoute,
     BridgeLandingParams
 } from "../libraries/KiraPayTypes.sol";
 
@@ -420,12 +419,12 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         bytes32 invoiceHash = _hashInvoice(invoice);
 
         if (invoice.toChainId != block.chainid) {
-            // Source chain: allow refund if invoice was never processed (UNSEEN) or if the
+            // Call from the source chain for cross-chain payments: allow refund if invoice was never processed (UNSEEN) or if the
             // bridge was initiated but the bridge protocol refunded the tokens back to the invoice vault
             // (PROCESSING). COMPLETE is the only terminal state that blocks a refund.
             require(invoiceStates[invoiceHash] != InvoiceState.COMPLETE, InvoiceAlreadyProcessed());
         } else {
-            // Destination chain (or same-chain): only allow refund if the invoice was never
+            // Call from the destination chain or same chain payments: only allow refund if the invoice was never
             // processed (UNSEEN).
             require(invoiceStates[invoiceHash] == InvoiceState.UNSEEN, InvoiceAlreadyProcessed());
         }
