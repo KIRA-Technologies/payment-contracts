@@ -427,6 +427,8 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
             // Call from the destination chain or same chain payments: only allow refund if the invoice was never
             // processed (UNSEEN).
             require(invoiceStates[invoiceHash] == InvoiceState.UNSEEN, InvoiceAlreadyProcessed());
+            // Prevent draining the vault if a relayer already fast-finished and is owed repayment.
+            require(invoiceFastFinisher[invoiceHash] == address(0), InvoiceAlreadyFastFinished());
         }
 
         _createAndSweepInvoice(invoice, token, payable(invoice.refundAddress));
