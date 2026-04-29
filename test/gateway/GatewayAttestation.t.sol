@@ -194,7 +194,7 @@ contract GatewayAttestationTest is BaseTest {
     function test_claimInvoice_wrongSigner_reverts() public {
         Invoice memory invoice = _makeInvoice(usdc, 100e6);
         address vaultAddr = invoiceFactory.getInvoiceAddress(invoice);
-        usdc.mint(vaultAddr, 100e6);
+        _deal(usdc, vaultAddr, 100e6);
 
         uint256 wrongPk = 0xBADBADBADBAD;
         uint256 validBefore = block.timestamp + 365 days;

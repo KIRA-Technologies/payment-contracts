@@ -8,7 +8,7 @@ pragma solidity ^0.8.28;
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "openzeppelin-contracts/contracts/token/ERC20/utils/SafeERC20.sol";
 import {IKiraBridger} from "../interfaces/IKiraBridger.sol";
-import {IV3SpokePool} from "../bridgers/IV3SpokePool.sol";
+import {V3SpokePoolInterface} from "../bridgers/V3SpokePoolInterface.sol";
 import {TokenAmount} from "../libraries/TokenUtils.sol";
 
 /**
@@ -58,13 +58,14 @@ contract KiraAcrossBridger is IKiraBridger {
     error SameChain();
     error ZeroAmount();
     error NotKiraBridger();
+    error ETHAmountMismatch();
 
     /* ================ State ================ */
 
     uint256 private constant ONE_HUNDRED_PERCENT = 1e18;
 
     /// Across SpokePool contract address for this chain.
-    IV3SpokePool public immutable SPOKE_POOL;
+    V3SpokePoolInterface public immutable SPOKE_POOL;
 
     /// KiraBridger contract address
     address public immutable KIRA_BRIDGER;
@@ -80,7 +81,7 @@ contract KiraAcrossBridger is IKiraBridger {
     /* ================ Constructor ================ */
 
     constructor(
-        IV3SpokePool _spokePool,
+        V3SpokePoolInterface _spokePool,
         address _kiraBridger,
         address _wrappedNativeToken,
         uint256[] memory _toChainIds,
@@ -175,6 +176,8 @@ contract KiraAcrossBridger is IKiraBridger {
         address refundAddress,
         ExtraData memory extra
     ) internal {
+        require(msg.value == inAmount, ETHAmountMismatch());
+
         // Native ETH: received via msg.value from KiraBridger.
         // The SpokePool requires inputToken == wrappedNativeToken when msg.value > 0;
         // it wraps the ETH to WETH internally.

@@ -50,7 +50,7 @@ contract VaultSameChainTest is BaseTest {
         address vaultAddr = vaultFactory.getReusableVaultAddress(params);
 
         // First transfer
-        usdc.mint(vaultAddr, paidAmount);
+        _deal(usdc, vaultAddr, paidAmount);
         vm.prank(RELAYER);
         gateway.processVaultTransfer(
             params,
@@ -68,7 +68,7 @@ contract VaultSameChainTest is BaseTest {
         );
 
         // Second transfer with a new deposit — must use a distinct relaySalt.
-        usdc.mint(vaultAddr, paidAmount);
+        _deal(usdc, vaultAddr, paidAmount);
         uint256 recipientBefore = usdc.balanceOf(RECIPIENT);
         vm.prank(RELAYER);
         gateway.processVaultTransfer(
@@ -428,8 +428,8 @@ contract VaultSameChainTest is BaseTest {
         ReusableVaultParams memory params = _makeExpiredVaultParams(usdc);
         address vaultAddr = vaultFactory.getReusableVaultAddress(params);
 
-        usdc.mint(vaultAddr, 100e6);
-        weth.mint(vaultAddr, 1e18);
+        _deal(usdc, vaultAddr, 100e6);
+        _deal(weth, vaultAddr, 1e18);
 
         IERC20[] memory tokens = new IERC20[](2);
         tokens[0] = usdc;

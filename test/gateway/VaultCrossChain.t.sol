@@ -189,7 +189,7 @@ contract VaultCrossChainTest is BaseTest {
 
         // Surplus from swap goes to params.toAddress (enforced by gateway)
         ReusableVaultParams memory params = ReusableVaultParams({
-            toChainId: DEST_CHAIN_ID,
+            toChainId: activeDstChainId,
             userId: USER_ID,
             toToken: IERC20(makeAddr("destToken")),
             toAddress: RECIPIENT,
@@ -447,7 +447,7 @@ contract VaultCrossChainTest is BaseTest {
         address landingAddr = _computeLandingAddr(landing);
 
         // Simulate bridge delivery and claim first
-        usdc.mint(landingAddr, bridgeAmount);
+        _deal(usdc, landingAddr, bridgeAmount);
         PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
         vm.prank(RELAYER);
         gateway.claimVaultTransfer(
@@ -555,7 +555,7 @@ contract VaultCrossChainTest is BaseTest {
         address landingAddr = _computeLandingAddr(landing);
 
         // Simulate bridge delivery
-        usdc.mint(landingAddr, bridgeAmount);
+        _deal(usdc, landingAddr, bridgeAmount);
 
         uint256 recipientBefore = usdc.balanceOf(RECIPIENT);
         PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
@@ -584,7 +584,7 @@ contract VaultCrossChainTest is BaseTest {
         BridgeLandingParams memory landing = _makeLandingParams(vaultAddr, bytes32(uint256(2)), usdc, bridgeAmount);
         address landingAddr = _computeLandingAddr(landing);
 
-        usdc.mint(landingAddr, bridgeAmount);
+        _deal(usdc, landingAddr, bridgeAmount);
         PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
 
         vm.prank(RELAYER);
@@ -627,7 +627,7 @@ contract VaultCrossChainTest is BaseTest {
         uint256 relayerBefore = usdc.balanceOf(RELAYER);
 
         // 2. Bridge delivers to landing
-        usdc.mint(landingAddr, bridgeAmount);
+        _deal(usdc, landingAddr, bridgeAmount);
 
         // 3. Claim: repays relayer
         vm.prank(RELAYER);
@@ -665,7 +665,7 @@ contract VaultCrossChainTest is BaseTest {
         address landingAddr = _computeLandingAddr(landing);
 
         // Fund landing with bridged USDC
-        usdc.mint(landingAddr, bridgeAmount);
+        _deal(usdc, landingAddr, bridgeAmount);
 
         SwapRoute memory route = SwapRoute({
             router: address(mockRouter),
@@ -703,7 +703,7 @@ contract VaultCrossChainTest is BaseTest {
         BridgeLandingParams memory landing = _makeLandingParams(vaultAddr, bytes32(uint256(5)), usdc, bridgeAmount);
         address landingAddr = _computeLandingAddr(landing);
 
-        usdc.mint(landingAddr, bridgeAmount);
+        _deal(usdc, landingAddr, bridgeAmount);
         PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
 
         vm.prank(RELAYER);
@@ -719,7 +719,7 @@ contract VaultCrossChainTest is BaseTest {
         );
 
         // Second claim
-        usdc.mint(landingAddr, bridgeAmount);
+        _deal(usdc, landingAddr, bridgeAmount);
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.LandingAlreadyClaimed.selector);
         gateway.claimVaultTransfer(

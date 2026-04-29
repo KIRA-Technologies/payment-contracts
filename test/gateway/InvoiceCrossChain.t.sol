@@ -250,7 +250,7 @@ contract InvoiceCrossChainTest is BaseTest {
 
         // Now simulate bridge refund: re-deposit to vault
         address vaultAddr = invoiceFactory.getInvoiceAddress(invoice);
-        bridgeToken.mint(vaultAddr, bridgeAmount);
+        _deal(bridgeToken, vaultAddr, bridgeAmount);
 
         // Expire the invoice
         vm.warp(invoice.expiresAt);
@@ -298,7 +298,7 @@ contract InvoiceCrossChainTest is BaseTest {
 
         // Simulate bridge delivery: fund vault with usdc
         address vaultAddr = invoiceFactory.getInvoiceAddress(invoice);
-        usdc.mint(vaultAddr, toAmount + 5e6); // bridge delivers a little extra
+        _deal(usdc, vaultAddr, toAmount + 5e6); // bridge delivers a little extra
 
         uint256 recipientBefore = usdc.balanceOf(RECIPIENT);
         uint256 refundBefore = usdc.balanceOf(REFUND_ADDR);
@@ -332,7 +332,7 @@ contract InvoiceCrossChainTest is BaseTest {
 
         // 2. Bridge delivers to vault
         address vaultAddr = invoiceFactory.getInvoiceAddress(invoice);
-        usdc.mint(vaultAddr, toAmount);
+        _deal(usdc, vaultAddr, toAmount);
 
         // 3. Claim: repays relayer
         vm.prank(RELAYER);
@@ -368,7 +368,7 @@ contract InvoiceCrossChainTest is BaseTest {
 
         // Fund vault with bridged USDC
         address vaultAddr = invoiceFactory.getInvoiceAddress(invoice);
-        usdc.mint(vaultAddr, bridgeAmount);
+        _deal(usdc, vaultAddr, bridgeAmount);
 
         // Swap route: USDC → WETH
         SwapRoute memory route = _makeSwapRoute(usdc, bridgeAmount, weth, wethAmount);

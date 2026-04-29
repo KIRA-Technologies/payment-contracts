@@ -8,7 +8,7 @@ import {Invoice, SwapRoute, ClaimInvoiceParams} from "../../src/libraries/KiraPa
 import {TokenAmount} from "../../src/libraries/TokenUtils.sol";
 import {PriceData} from "../../src/interfaces/IKiraPayPricer.sol";
 
-import {BaseTest} from "../base/BaseTest.t.sol";
+import {IntegrationBaseTest} from "../base/IntegrationBaseTest.t.sol";
 import {MockPaymentHandler} from "../base/MockContracts.sol";
 
 /// @notice End-to-end invoice payment flow tests.
@@ -21,21 +21,27 @@ import {MockPaymentHandler} from "../base/MockContracts.sol";
 /// Running environments
 /// -----------------------------------------------------------------
 ///   Default (no env vars):
-///     forge test --match-contract InvoiceFlowTest
+///     forge test --match-contract InvoiceFlowIntegrationTest
 ///
 ///   Base mainnet fork:
-///     BASE_RPC_URL=<rpc> TEST_ENV=BASE_MAINNET forge test --match-contract InvoiceFlowTest
+///     BASE_RPC_URL=<rpc> FLOW_TEST_ENV=BASE_MAINNET forge test --match-contract InvoiceFlowIntegrationTest
 ///
 ///   Ethereum mainnet fork:
-///     ETH_RPC_URL=<rpc> TEST_ENV=ETH_MAINNET forge test --match-contract InvoiceFlowTest
+///     ETH_RPC_URL=<rpc> FLOW_TEST_ENV=ETH_MAINNET forge test --match-contract InvoiceFlowIntegrationTest
+///
+/// -----------------------------------------------------------------
+/// Bridger mode
+/// -----------------------------------------------------------------
+///   On LOCAL: MockBridgeAdapter is used.
+///   On fork environments: KiraAcrossBridger (set by IntegrationBaseTest.setUp())
+///   replaces MockBridgeAdapter and points at the real SpokePool, so cross-chain
+///   tests exercise the actual Across path.
 ///
 /// -----------------------------------------------------------------
 /// Cross-chain helpers
 /// -----------------------------------------------------------------
-///   Use _makeFlowCrossChainInvoice() (activeDstChainId-aware) instead of
-///   _makeCrossChainInvoice() (hardcoded DEST_CHAIN_ID = 8453) in all tests here —
-///   on a Base fork block.chainid is already 8453, making the two identical and
-///   causing every cross-chain invoice to behave as same-chain.
+///   Use _makeCrossChainInvoice() for all cross-chain invoices — it uses
+///   activeDstChainId which is always != block.chainid in all three environments.
 ///
 /// -----------------------------------------------------------------
 /// Cross-chain simulation
@@ -48,7 +54,7 @@ import {MockPaymentHandler} from "../base/MockContracts.sol";
 ///   Bridge delivery is simulated with deal(), which patches the vault balance
 ///   directly without requiring real cross-chain messaging.
 // -----------------------------------------------------------------
-contract InvoiceFlowTest is BaseTest {
+contract InvoiceFlowIntegrationTest is IntegrationBaseTest {
     /* ====================================================================
        Path 1 — same-chain: swap WETH → USDC, with fast-finish (no surplus)
 
@@ -149,7 +155,7 @@ contract InvoiceFlowTest is BaseTest {
         uint256 toAmount = 100e6;
         // toToken = bridgeToken: the no-swap claim path requires bridgeTokenOut == toToken.
         // In LOCAL mode bridgeToken is a distinct mock; in fork mode bridgeToken = usdc — both work.
-        Invoice memory invoice = _makeFlowCrossChainInvoice(IERC20(address(bridgeToken)), toAmount);
+        Invoice memory invoice = _makeCrossChainInvoice(IERC20(address(bridgeToken)), toAmount);
         bytes32 invoiceHash = keccak256(abi.encode(invoice));
         address vaultAddr = invoiceFactory.getInvoiceAddress(invoice);
 
@@ -223,7 +229,7 @@ contract InvoiceFlowTest is BaseTest {
     function test_flow_invoice_crossChain_process_then_claim_noFastFinish() public {
         uint256 toAmount = 100e6;
         // toToken = bridgeToken for no-swap claim compatibility across all environments.
-        Invoice memory invoice = _makeFlowCrossChainInvoice(IERC20(address(bridgeToken)), toAmount);
+        Invoice memory invoice = _makeCrossChainInvoice(IERC20(address(bridgeToken)), toAmount);
         bytes32 invoiceHash = keccak256(abi.encode(invoice));
         address vaultAddr = invoiceFactory.getInvoiceAddress(invoice);
 
@@ -286,7 +292,7 @@ contract InvoiceFlowTest is BaseTest {
         // Configure bridge adapter so getBridgeTokenIn returns (usdc, 3000e6) for this test.
         mockAdapter.setBridgeInput(address(usdc), usdcBridged);
 
-        Invoice memory invoice = _makeFlowCrossChainInvoice(weth, toAmount);
+        Invoice memory invoice = _makeCrossChainInvoice(weth, toAmount);
         bytes32 invoiceHash = keccak256(abi.encode(invoice));
         address vaultAddr = invoiceFactory.getInvoiceAddress(invoice);
 

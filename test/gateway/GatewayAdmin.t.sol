@@ -355,8 +355,8 @@ contract GatewayAdminTest is BaseTest {
     }
 
     function test_collectFees_sweepsAccruedBalance() public {
-        usdc.mint(address(feeManager), 100e6);
-        weth.mint(address(feeManager), 2e18);
+        _deal(usdc, address(feeManager), 100e6);
+        _deal(weth, address(feeManager), 2e18);
 
         IERC20[] memory tokens = new IERC20[](2);
         tokens[0] = usdc;

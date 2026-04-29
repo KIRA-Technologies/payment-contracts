@@ -439,7 +439,7 @@ contract InvoiceSameChainTest is BaseTest {
 
         // Simulate bridge delivery: fund the invoice vault
         address vaultAddr = invoiceFactory.getInvoiceAddress(invoice);
-        usdc.mint(vaultAddr, toAmount);
+        _deal(usdc, vaultAddr, toAmount);
 
         uint256 recipientBefore = usdc.balanceOf(RECIPIENT);
 
@@ -471,7 +471,7 @@ contract InvoiceSameChainTest is BaseTest {
 
         // Bridge delivers funds to vault
         address vaultAddr = invoiceFactory.getInvoiceAddress(invoice);
-        usdc.mint(vaultAddr, toAmount);
+        _deal(usdc, vaultAddr, toAmount);
 
         uint256 relayerBefore = usdc.balanceOf(RELAYER);
 
@@ -510,7 +510,7 @@ contract InvoiceSameChainTest is BaseTest {
 
         // Fund vault with bridge token (USDC) as if bridge delivered it
         address vaultAddr = invoiceFactory.getInvoiceAddress(invoice);
-        usdc.mint(vaultAddr, bridgeAmount);
+        _deal(usdc, vaultAddr, bridgeAmount);
 
         SwapRoute memory route = _makeSwapRoute(usdc, bridgeAmount, weth, swapAmountOut);
         PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
@@ -538,7 +538,7 @@ contract InvoiceSameChainTest is BaseTest {
         Invoice memory invoice = _makeInvoice(usdc, toAmount);
         address vaultAddr = invoiceFactory.getInvoiceAddress(invoice);
 
-        usdc.mint(vaultAddr, toAmount);
+        _deal(usdc, vaultAddr, toAmount);
 
         vm.prank(RELAYER);
         gateway.claimInvoice(
@@ -553,7 +553,7 @@ contract InvoiceSameChainTest is BaseTest {
         );
 
         // Try to claim again
-        usdc.mint(vaultAddr, toAmount);
+        _deal(usdc, vaultAddr, toAmount);
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.InvoiceAlreadyClaimed.selector);
         gateway.claimInvoice(

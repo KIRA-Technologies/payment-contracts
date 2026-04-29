@@ -14,7 +14,7 @@ import {
 import {TokenAmount} from "../../src/libraries/TokenUtils.sol";
 import {PriceData} from "../../src/interfaces/IKiraPayPricer.sol";
 
-import {BaseTest} from "../base/BaseTest.t.sol";
+import {IntegrationBaseTest} from "../base/IntegrationBaseTest.t.sol";
 
 /// @notice End-to-end reusable vault payment flow tests.
 ///
@@ -25,21 +25,27 @@ import {BaseTest} from "../base/BaseTest.t.sol";
 /// Running environments
 /// -----------------------------------------------------------------
 ///   Default (no env vars):
-///     forge test --match-contract VaultFlowTest
+///     forge test --match-contract VaultFlowIntegrationTest
 ///
 ///   Base mainnet fork:
-///     BASE_RPC_URL=<rpc> TEST_ENV=BASE_MAINNET forge test --match-contract VaultFlowTest
+///     BASE_RPC_URL=<rpc> FLOW_TEST_ENV=BASE_MAINNET forge test --match-contract VaultFlowIntegrationTest
 ///
 ///   Ethereum mainnet fork:
-///     ETH_RPC_URL=<rpc> TEST_ENV=ETH_MAINNET forge test --match-contract VaultFlowTest
+///     ETH_RPC_URL=<rpc> FLOW_TEST_ENV=ETH_MAINNET forge test --match-contract VaultFlowIntegrationTest
+///
+/// -----------------------------------------------------------------
+/// Bridger mode
+/// -----------------------------------------------------------------
+///   On LOCAL: MockBridgeAdapter is used.
+///   On fork environments: KiraAcrossBridger (set by IntegrationBaseTest.setUp())
+///   replaces MockBridgeAdapter and points at the real SpokePool, so cross-chain
+///   tests exercise the actual Across path.
 ///
 /// -----------------------------------------------------------------
 /// Cross-chain helpers
 /// -----------------------------------------------------------------
-///   Use _makeFlowCrossChainVaultParams() (activeDstChainId-aware) instead of
-///   _makeCrossChainVaultParams() (hardcoded DEST_CHAIN_ID = 8453) in all tests here —
-///   on a Base fork block.chainid is already 8453, making the two identical and
-///   causing every cross-chain vault to behave as same-chain.
+///   Use _makeCrossChainVaultParams() for all cross-chain vaults — it uses
+///   activeDstChainId which is always != block.chainid in all three environments.
 ///
 /// -----------------------------------------------------------------
 /// Cross-chain simulation
@@ -51,7 +57,7 @@ import {BaseTest} from "../base/BaseTest.t.sol";
 ///   Bridge delivery to the landing address is simulated with deal(), which patches
 ///   the token balance directly without real cross-chain messaging.
 // -----------------------------------------------------------------
-contract VaultFlowTest is BaseTest {
+contract VaultFlowIntegrationTest is IntegrationBaseTest {
     /* ====================================================================
        Test 1 — same-chain: vault reused for two independent payments
        ====================================================================
@@ -109,7 +115,7 @@ contract VaultFlowTest is BaseTest {
         bytes32 relaySalt = bytes32(uint256(42));
 
         // toToken = bridgeToken for no-swap claim: works in LOCAL (distinct mock) and fork (usdc = bridgeToken).
-        ReusableVaultParams memory params = _makeFlowCrossChainVaultParams(IERC20(address(bridgeToken)));
+        ReusableVaultParams memory params = _makeCrossChainVaultParams(IERC20(address(bridgeToken)));
         address reusableVaultAddr = vaultFactory.getReusableVaultAddress(params);
 
         // Pre-compute landing using source-chain block.chainid — must be captured before vm.chainId().
@@ -204,7 +210,7 @@ contract VaultFlowTest is BaseTest {
         mockAdapter.setBridgeInput(address(usdc), usdcBridged);
 
         // toToken = weth on destination chain.
-        ReusableVaultParams memory params = _makeFlowCrossChainVaultParams(weth);
+        ReusableVaultParams memory params = _makeCrossChainVaultParams(weth);
         address reusableVaultAddr = vaultFactory.getReusableVaultAddress(params);
 
         // Pre-compute landing using source-chain block.chainid and the bridged USDC amount.
