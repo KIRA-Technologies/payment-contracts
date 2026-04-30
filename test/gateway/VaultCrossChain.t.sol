@@ -25,11 +25,13 @@ contract VaultCrossChainTest is BaseTest {
 
     function test_processVaultTransfer_crossChain_noSwap_setsLandingUsed() public {
         uint256 paidAmount = 500e6;
+        uint256 bridgeOutAmount = 499e6; // 1 USDC bridge fee
         ReusableVaultParams memory params = _makeCrossChainVaultParams(usdc);
         _depositToVault(params, bridgeToken, paidAmount);
 
         address vaultAddr = vaultFactory.getReusableVaultAddress(params);
-        BridgeLandingParams memory landing = _makeLandingParams(vaultAddr, bytes32(uint256(1)), bridgeToken, paidAmount);
+        BridgeLandingParams memory landing =
+            _makeLandingParams(vaultAddr, bytes32(uint256(1)), bridgeToken, bridgeOutAmount);
         address landingAddr = _computeLandingAddr(landing);
 
         assertFalse(gateway.bridgeLandingUsed(landingAddr));
@@ -40,7 +42,7 @@ contract VaultCrossChainTest is BaseTest {
             ProcessVaultTransferParams({
                 paymentToken: bridgeToken,
                 paidAmount: paidAmount,
-                bridgeTokenOut: TokenAmount({token: bridgeToken, amount: paidAmount}),
+                bridgeTokenOut: TokenAmount({token: bridgeToken, amount: bridgeOutAmount}),
                 relaySalt: bytes32(uint256(1)),
                 paymentTokenPrice: _emptyPriceData(),
                 secondTokenPrice: _emptyPriceData(),
@@ -55,11 +57,13 @@ contract VaultCrossChainTest is BaseTest {
 
     function test_processVaultTransfer_crossChain_noSwap_emitsEvent() public {
         uint256 paidAmount = 500e6;
+        uint256 bridgeOutAmount = 499e6; // 1 USDC bridge fee
         ReusableVaultParams memory params = _makeCrossChainVaultParams(usdc);
         _depositToVault(params, bridgeToken, paidAmount);
 
         address vaultAddr = vaultFactory.getReusableVaultAddress(params);
-        BridgeLandingParams memory landing = _makeLandingParams(vaultAddr, bytes32(uint256(2)), bridgeToken, paidAmount);
+        BridgeLandingParams memory landing =
+            _makeLandingParams(vaultAddr, bytes32(uint256(2)), bridgeToken, bridgeOutAmount);
         address landingAddr = _computeLandingAddr(landing);
 
         vm.prank(RELAYER);
@@ -70,7 +74,7 @@ contract VaultCrossChainTest is BaseTest {
             ProcessVaultTransferParams({
                 paymentToken: bridgeToken,
                 paidAmount: paidAmount,
-                bridgeTokenOut: TokenAmount({token: bridgeToken, amount: paidAmount}),
+                bridgeTokenOut: TokenAmount({token: bridgeToken, amount: bridgeOutAmount}),
                 relaySalt: bytes32(uint256(2)),
                 paymentTokenPrice: _emptyPriceData(),
                 secondTokenPrice: _emptyPriceData(),
@@ -83,6 +87,7 @@ contract VaultCrossChainTest is BaseTest {
 
     function test_processVaultTransfer_crossChain_noSwap_bridgesTokens() public {
         uint256 paidAmount = 500e6;
+        uint256 bridgeOutAmount = 499e6; // 1 USDC bridge fee
         ReusableVaultParams memory params = _makeCrossChainVaultParams(usdc);
         _depositToVault(params, bridgeToken, paidAmount);
 
@@ -94,7 +99,7 @@ contract VaultCrossChainTest is BaseTest {
             ProcessVaultTransferParams({
                 paymentToken: bridgeToken,
                 paidAmount: paidAmount,
-                bridgeTokenOut: TokenAmount({token: bridgeToken, amount: paidAmount}),
+                bridgeTokenOut: TokenAmount({token: bridgeToken, amount: bridgeOutAmount}),
                 relaySalt: bytes32(uint256(3)),
                 paymentTokenPrice: _emptyPriceData(),
                 secondTokenPrice: _emptyPriceData(),
@@ -133,6 +138,7 @@ contract VaultCrossChainTest is BaseTest {
     function test_processVaultTransfer_crossChain_reusable_differentSalts() public {
         // The vault is reusable: two deposits with different salts → two independent landings.
         uint256 paidAmount = 200e6;
+        uint256 bridgeOutAmount = 199e6; // 1 USDC bridge fee
         ReusableVaultParams memory params = _makeCrossChainVaultParams(usdc);
 
         // First transfer
@@ -143,7 +149,7 @@ contract VaultCrossChainTest is BaseTest {
             ProcessVaultTransferParams({
                 paymentToken: bridgeToken,
                 paidAmount: paidAmount,
-                bridgeTokenOut: TokenAmount({token: bridgeToken, amount: paidAmount}),
+                bridgeTokenOut: TokenAmount({token: bridgeToken, amount: bridgeOutAmount}),
                 relaySalt: bytes32(uint256(10)),
                 paymentTokenPrice: _emptyPriceData(),
                 secondTokenPrice: _emptyPriceData(),
@@ -155,9 +161,9 @@ contract VaultCrossChainTest is BaseTest {
 
         address vaultAddr = vaultFactory.getReusableVaultAddress(params);
         address landing1 =
-            _computeLandingAddr(_makeLandingParams(vaultAddr, bytes32(uint256(10)), bridgeToken, paidAmount));
+            _computeLandingAddr(_makeLandingParams(vaultAddr, bytes32(uint256(10)), bridgeToken, bridgeOutAmount));
         address landing2 =
-            _computeLandingAddr(_makeLandingParams(vaultAddr, bytes32(uint256(11)), bridgeToken, paidAmount));
+            _computeLandingAddr(_makeLandingParams(vaultAddr, bytes32(uint256(11)), bridgeToken, bridgeOutAmount));
         assertTrue(landing1 != landing2, "Different salts must produce different landings");
 
         // Second transfer
@@ -168,7 +174,7 @@ contract VaultCrossChainTest is BaseTest {
             ProcessVaultTransferParams({
                 paymentToken: bridgeToken,
                 paidAmount: paidAmount,
-                bridgeTokenOut: TokenAmount({token: bridgeToken, amount: paidAmount}),
+                bridgeTokenOut: TokenAmount({token: bridgeToken, amount: bridgeOutAmount}),
                 relaySalt: bytes32(uint256(11)),
                 paymentTokenPrice: _emptyPriceData(),
                 secondTokenPrice: _emptyPriceData(),
@@ -185,9 +191,8 @@ contract VaultCrossChainTest is BaseTest {
     function test_processVaultTransfer_crossChain_withSwap_setsLandingUsed() public {
         uint256 paidAmount = 1e18; // WETH
         uint256 bridgeOut = 3000e6; // USDC — price-consistent with 1 WETH at $3000
-        mockAdapter.setBridgeInput(address(usdc), 3000e6);
+        mockAdapter.setBridgeToken(address(usdc));
 
-        // Surplus from swap goes to params.toAddress (enforced by gateway)
         ReusableVaultParams memory params = ReusableVaultParams({
             toChainId: activeDstChainId,
             userId: USER_ID,
@@ -205,13 +210,15 @@ contract VaultCrossChainTest is BaseTest {
             tokenIn: weth,
             amountIn: paidAmount,
             tokenOut: usdc,
-            surplusRecipient: RECIPIENT // must equal params.toAddress
+            surplusRecipient: RECIPIENT
         });
         PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
         PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
 
         BridgeLandingParams memory landing =
             _makeLandingParams(vaultFactory.getReusableVaultAddress(params), bytes32(uint256(20)), usdc, bridgeOut);
+
+        uint256 adapterBalBefore = usdc.balanceOf(address(mockAdapter));
 
         vm.prank(RELAYER);
         gateway.processVaultTransfer(
@@ -229,7 +236,9 @@ contract VaultCrossChainTest is BaseTest {
             })
         );
 
+        // Landing is marked used and the full swap output (exactInput) reached the bridge adapter.
         assertTrue(gateway.bridgeLandingUsed(_computeLandingAddr(landing)));
+        assertEq(usdc.balanceOf(address(mockAdapter)) - adapterBalBefore, bridgeOut);
     }
 
     /* ================ processVaultTransfer — cross-chain error cases ================ */
@@ -277,8 +286,33 @@ contract VaultCrossChainTest is BaseTest {
         );
     }
 
+    function test_processVaultTransfer_crossChain_noSpread_reverts() public {
+        // availableAmount == bridgeTokenOut.amount (no bridge fee spread) → InsufficientAmount
+        uint256 paidAmount = 100e6;
+        ReusableVaultParams memory params = _makeCrossChainVaultParams(usdc);
+        _depositToVault(params, bridgeToken, paidAmount);
+
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.InsufficientAmount.selector);
+        gateway.processVaultTransfer(
+            params,
+            ProcessVaultTransferParams({
+                paymentToken: bridgeToken,
+                paidAmount: paidAmount,
+                bridgeTokenOut: TokenAmount({token: bridgeToken, amount: paidAmount}), // equal, no spread
+                relaySalt: bytes32(uint256(200)),
+                paymentTokenPrice: _emptyPriceData(),
+                secondTokenPrice: _emptyPriceData(),
+                swapRoute: _noSwapRoute(),
+                bridgeExtraData: "",
+                attestation: _vaultAttestation(params, block.timestamp + 365 days)
+            })
+        );
+    }
+
     function test_processVaultTransfer_crossChain_landingAlreadyUsed_reverts() public {
         uint256 paidAmount = 100e6;
+        uint256 bridgeOutAmount = 99e6; // 1 USDC bridge fee
         ReusableVaultParams memory params = _makeCrossChainVaultParams(usdc);
 
         // First call marks landing used
@@ -289,7 +323,7 @@ contract VaultCrossChainTest is BaseTest {
             ProcessVaultTransferParams({
                 paymentToken: bridgeToken,
                 paidAmount: paidAmount,
-                bridgeTokenOut: TokenAmount({token: bridgeToken, amount: paidAmount}),
+                bridgeTokenOut: TokenAmount({token: bridgeToken, amount: bridgeOutAmount}),
                 relaySalt: bytes32(uint256(99)),
                 paymentTokenPrice: _emptyPriceData(),
                 secondTokenPrice: _emptyPriceData(),
@@ -308,7 +342,7 @@ contract VaultCrossChainTest is BaseTest {
             ProcessVaultTransferParams({
                 paymentToken: bridgeToken,
                 paidAmount: paidAmount,
-                bridgeTokenOut: TokenAmount({token: bridgeToken, amount: paidAmount}),
+                bridgeTokenOut: TokenAmount({token: bridgeToken, amount: bridgeOutAmount}),
                 relaySalt: bytes32(uint256(99)),
                 paymentTokenPrice: _emptyPriceData(),
                 secondTokenPrice: _emptyPriceData(),

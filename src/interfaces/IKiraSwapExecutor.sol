@@ -104,12 +104,9 @@ interface IKiraSwapExecutor {
      *    - full `tokenOut` balance is processed through `executeFinalCall`.
      * 2) finalCallData == empty && recipient != GATEWAY (same-chain):
      *    - full `tokenOut` balance is transferred to `recipient`.
-     * 3) finalCallData == empty && recipient == GATEWAY (cross-chain):
-     *    - exactly `minSwapAmountOut` is transferred to `GATEWAY` for bridging;
-     *      `minSwapAmountOut` is not arbitrary: the Gateway sets it to the adapter-quoted
-     *      required bridge input (`inAmount = kiraBridger.getBridgeTokenIn(...)`), so the
-     *      bridged amount must match the adapter quote exactly.
-     *    - any remaining `tokenOut` balance is transferred to `recipient`.
+     * 3) finalCallData == empty && recipient == GATEWAY (cross-chain vault):
+     *    - full `tokenOut` balance (after fee) is transferred to `GATEWAY` for bridging.
+     *      The entire swap output is bridged.
      * @param params            Packed swap and settlement parameters.
      * @return amountToProcess  — returns the amount to process.
      */

@@ -18,7 +18,6 @@ contract InvoiceCrossChainTest is BaseTest {
 
     function test_processInvoice_crossChain_noSwap_setsProcessing() public {
         uint256 bridgeAmount = 100e6;
-        // mockAdapter returns (bridgeToken, 100e6) by default
 
         Invoice memory invoice = _makeCrossChainInvoice(usdc, 100e6);
         bytes32 invoiceHash = keccak256(abi.encode(invoice));
@@ -32,6 +31,7 @@ contract InvoiceCrossChainTest is BaseTest {
             _processInvoiceParams(
                 bridgeToken,
                 TokenAmount({token: bridgeToken, amount: 100e6}),
+                bridgeAmount,
                 _emptyPriceData(),
                 _emptyPriceData(),
                 _noSwapRoute(),
@@ -60,6 +60,7 @@ contract InvoiceCrossChainTest is BaseTest {
             _processInvoiceParams(
                 bridgeToken,
                 TokenAmount({token: bridgeToken, amount: bridgeAmount}),
+                bridgeAmount,
                 _emptyPriceData(),
                 _emptyPriceData(),
                 _noSwapRoute(),
@@ -71,36 +72,39 @@ contract InvoiceCrossChainTest is BaseTest {
 
     function test_processInvoice_crossChain_withSwap_setsProcessing() public {
         uint256 amountIn = 1e18; // WETH (~$3000)
-        uint256 bridgeOut = 3000e6; // USDC — must match WETH price to pass slippage check
+        uint256 bridgeOut = 3000e6; // USDC — min swap output = what goes to bridge
 
-        // Configure adapter so getBridgeTokenIn returns (usdc, 3000e6)
-        mockAdapter.setBridgeInput(address(usdc), 3000e6);
+        // Configure adapter token so bridgeTokenIn == usdc (needed for the TokenMismatch check).
+        mockAdapter.setBridgeToken(address(usdc));
 
         Invoice memory invoice = _makeCrossChainInvoice(IERC20(makeAddr("destToken")), 50e18);
         bytes32 invoiceHash = keccak256(abi.encode(invoice));
-
         _depositToInvoice(invoice, weth, amountIn);
 
-        // Route: WETH → USDC; 1 WETH at $3000 → 3000 USDC (within DEFAULT_SLIPPAGE_BPS 1%)
+        _processInvoiceCrossChainSwap(invoice, amountIn, bridgeOut);
+
+        assertEq(uint256(gateway.invoiceStates(invoiceHash)), uint256(InvoiceState.PROCESSING));
+    }
+
+    function _processInvoiceCrossChainSwap(Invoice memory invoice, uint256 amountIn, uint256 bridgeOut) internal {
         SwapRoute memory route = _makeSwapRoute(weth, amountIn, usdc, bridgeOut);
         PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
         PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
-
+        bytes memory attestation = _invoiceAttestation(invoice, block.timestamp + 365 days);
         vm.prank(RELAYER);
         gateway.processInvoice(
             invoice,
             _processInvoiceParams(
                 weth,
                 TokenAmount({token: usdc, amount: bridgeOut}),
+                bridgeOut,
                 wethPrice,
                 usdcPrice,
                 route,
                 "",
-                _invoiceAttestation(invoice, block.timestamp + 365 days)
+                attestation
             )
         );
-
-        assertEq(uint256(gateway.invoiceStates(invoiceHash)), uint256(InvoiceState.PROCESSING));
     }
 
     function test_processInvoice_crossChain_noSwap_bridgesTokens() public {
@@ -117,6 +121,7 @@ contract InvoiceCrossChainTest is BaseTest {
             _processInvoiceParams(
                 bridgeToken,
                 TokenAmount({token: bridgeToken, amount: bridgeAmount}),
+                bridgeAmount,
                 _emptyPriceData(),
                 _emptyPriceData(),
                 _noSwapRoute(),
@@ -141,6 +146,7 @@ contract InvoiceCrossChainTest is BaseTest {
             _processInvoiceParams(
                 weth,
                 TokenAmount({token: bridgeToken, amount: bridgeAmount}),
+                bridgeAmount,
                 _emptyPriceData(),
                 _emptyPriceData(),
                 _noSwapRoute(),
@@ -164,6 +170,29 @@ contract InvoiceCrossChainTest is BaseTest {
             _processInvoiceParams(
                 bridgeToken,
                 TokenAmount({token: bridgeToken, amount: 100e6}),
+                100e6,
+                _emptyPriceData(),
+                _emptyPriceData(),
+                _noSwapRoute(),
+                "",
+                _invoiceAttestation(invoice, block.timestamp + 365 days)
+            )
+        );
+    }
+
+    function test_processInvoice_crossChain_zeroInAmount_reverts() public {
+        uint256 bridgeAmount = 100e6;
+        Invoice memory invoice = _makeCrossChainInvoice(usdc, bridgeAmount);
+        _depositToInvoice(invoice, bridgeToken, bridgeAmount);
+
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.ZeroAmount.selector);
+        gateway.processInvoice(
+            invoice,
+            _processInvoiceParams(
+                bridgeToken,
+                TokenAmount({token: bridgeToken, amount: bridgeAmount}),
+                0, // bridgeAmountIn = 0 → ZeroAmount
                 _emptyPriceData(),
                 _emptyPriceData(),
                 _noSwapRoute(),
@@ -184,6 +213,7 @@ contract InvoiceCrossChainTest is BaseTest {
             _processInvoiceParams(
                 bridgeToken,
                 TokenAmount({token: bridgeToken, amount: bridgeAmount}),
+                bridgeAmount,
                 _emptyPriceData(),
                 _emptyPriceData(),
                 _noSwapRoute(),
@@ -201,6 +231,7 @@ contract InvoiceCrossChainTest is BaseTest {
             _processInvoiceParams(
                 bridgeToken,
                 TokenAmount({token: bridgeToken, amount: bridgeAmount}),
+                bridgeAmount,
                 _emptyPriceData(),
                 _emptyPriceData(),
                 _noSwapRoute(),
@@ -240,6 +271,7 @@ contract InvoiceCrossChainTest is BaseTest {
             _processInvoiceParams(
                 bridgeToken,
                 TokenAmount({token: bridgeToken, amount: bridgeAmount}),
+                bridgeAmount,
                 _emptyPriceData(),
                 _emptyPriceData(),
                 _noSwapRoute(),

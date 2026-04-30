@@ -125,23 +125,29 @@ contract InvoiceFlowIntegrationTest is IntegrationBaseTest {
         uint256 handlerBefore = usdc.balanceOf(address(mockHandler));
 
         // 2. Relayer processInvoice: swaps WETH → USDC, forwards toAmount to payment handler via finalCall.
+        _processSameChainSwapInvoice(invoice, wethIn, swapOut);
+
+        // Handler received at least toAmount USDC; 10e6 surplus sent to refundAddress; state = COMPLETE.
+        assertGe(usdc.balanceOf(address(mockHandler)) - handlerBefore, toAmount);
+        assertEq(uint256(gateway.invoiceStates(keccak256(abi.encode(invoice)))), uint256(InvoiceState.COMPLETE));
+    }
+
+    function _processSameChainSwapInvoice(Invoice memory invoice, uint256 wethIn, uint256 swapOut) internal {
+        bytes memory attestation = _invoiceAttestation(invoice, block.timestamp + 365 days);
         vm.prank(RELAYER);
         gateway.processInvoice(
             invoice,
             _processInvoiceParams(
                 weth,
                 TokenAmount({token: IERC20(address(0)), amount: 0}),
+                0,
                 _makePriceData(address(weth), ETH_PRICE),
                 _makePriceData(address(usdc), USDC_PRICE),
                 _makeSwapRoute(weth, wethIn, usdc, swapOut),
                 "",
-                _invoiceAttestation(invoice, block.timestamp + 365 days)
+                attestation
             )
         );
-
-        // Handler received at least toAmount USDC; 10e6 surplus sent to refundAddress; state = COMPLETE.
-        assertGe(usdc.balanceOf(address(mockHandler)) - handlerBefore, toAmount);
-        assertEq(uint256(gateway.invoiceStates(keccak256(abi.encode(invoice)))), uint256(InvoiceState.COMPLETE));
     }
 
     /* ====================================================================
@@ -169,6 +175,7 @@ contract InvoiceFlowIntegrationTest is IntegrationBaseTest {
             _processInvoiceParams(
                 IERC20(address(bridgeToken)),
                 TokenAmount({token: IERC20(address(bridgeToken)), amount: toAmount}),
+                toAmount,
                 _emptyPriceData(),
                 _emptyPriceData(),
                 _noSwapRoute(),
@@ -243,6 +250,7 @@ contract InvoiceFlowIntegrationTest is IntegrationBaseTest {
             _processInvoiceParams(
                 IERC20(address(bridgeToken)),
                 TokenAmount({token: IERC20(address(bridgeToken)), amount: toAmount}),
+                toAmount,
                 _emptyPriceData(),
                 _emptyPriceData(),
                 _noSwapRoute(),
@@ -289,8 +297,8 @@ contract InvoiceFlowIntegrationTest is IntegrationBaseTest {
         uint256 usdcBridged = 3000e6; // USDC produced by source swap and delivered to dest vault
         uint256 toAmount = 1e18; // 1 WETH expected by invoice at destination
 
-        // Configure bridge adapter so getBridgeTokenIn returns (usdc, 3000e6) for this test.
-        mockAdapter.setBridgeInput(address(usdc), usdcBridged);
+        // Configure bridge adapter so getBridgeTokenIn returns usdc for this test.
+        mockAdapter.setBridgeToken(address(usdc));
 
         Invoice memory invoice = _makeCrossChainInvoice(weth, toAmount);
         bytes32 invoiceHash = keccak256(abi.encode(invoice));
@@ -344,7 +352,14 @@ contract InvoiceFlowIntegrationTest is IntegrationBaseTest {
         gateway.processInvoice(
             invoice,
             _processInvoiceParams(
-                weth, TokenAmount({token: IERC20(address(0)), amount: 0}), wethPrice, usdcPrice, route, "", attestation
+                weth,
+                TokenAmount({token: IERC20(address(0)), amount: 0}),
+                0,
+                wethPrice,
+                usdcPrice,
+                route,
+                "",
+                attestation
             )
         );
     }
@@ -361,6 +376,7 @@ contract InvoiceFlowIntegrationTest is IntegrationBaseTest {
             _processInvoiceParams(
                 weth,
                 TokenAmount({token: usdc, amount: usdcBridged}),
+                usdcBridged, // bridgeAmountIn = min USDC from swap = what the bridge receives
                 wethPrice,
                 usdcPrice,
                 route,

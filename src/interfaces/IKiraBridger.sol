@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity ^0.8.28;
 
+import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 import {TokenAmount} from "../libraries/TokenUtils.sol";
 
 /**
@@ -35,18 +36,14 @@ interface IKiraBridger {
     error ZeroAdapter();
 
     /**
-     * @notice Returns the input token and amount required to bridge so that
-     *         exactly bridgeTokenOut arrives on the destination chain.
-     *         Delegates to the registered adapter for toChainId.
+     * @notice Returns the source-side token that must be sent into the bridge for the given
+     *         destination chain and output token. The required amount is determined off-chain
+     *         via the bridge API and supplied by the caller.
      * @param toChainId       Destination chain ID.
-     * @param bridgeTokenOut  Token and amount that must arrive on destination.
+     * @param bridgeTokenOut  Token that must arrive on destination.
      * @return bridgeTokenIn  Token to send into the bridge on the source chain.
-     * @return inAmount       Amount of bridgeTokenIn required.
      */
-    function getBridgeTokenIn(uint256 toChainId, TokenAmount calldata bridgeTokenOut)
-        external
-        view
-        returns (address bridgeTokenIn, uint256 inAmount);
+    function getBridgeTokenIn(uint256 toChainId, IERC20 bridgeTokenOut) external view returns (address bridgeTokenIn);
 
     /**
      * @notice Initiates a bridge transfer to the destination chain.

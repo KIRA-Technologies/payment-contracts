@@ -160,15 +160,8 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
                     params.finalCallData, params.route.tokenOut, amountToProcess, payable(params.recipient)
                 );
             } else if (params.recipient == GATEWAY) {
-                // Cross chain payment, with swap: bridge exactly minSwapAmountOut,
-                // send surplus directly to the surplus recipient.
-                amountToProcess = params.minSwapAmountOut;
-                TokenUtils.transfer(params.route.tokenOut, payable(GATEWAY), amountToProcess);
-
-                /// @dev Validation of route.surplusRecipient == params.toAddress is done by the Gateway.
-                TokenUtils.transferBalance({
-                    token: params.route.tokenOut, recipient: payable(params.route.surplusRecipient)
-                });
+                // Cross chain payment, with swap: sweep full swap output to GATEWAY.
+                TokenUtils.transferBalance({token: params.route.tokenOut, recipient: payable(GATEWAY)});
 
                 // No final-call executed; set true to indicate no failure occurred.
                 finalCallSuccess = true;

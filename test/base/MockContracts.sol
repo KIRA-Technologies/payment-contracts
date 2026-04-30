@@ -78,25 +78,23 @@ contract MockSwapRouter {
 /* ================ Mock Bridge Adapter ================ */
 
 /// @notice Implements IKiraBridger to simulate an outbound bridge adapter.
-/// Use setBridgeInput() to control what getBridgeTokenIn() returns.
+/// Use setBridgeToken() to control which token getBridgeTokenIn() returns.
+/// inAmount is now caller-supplied (API-computed); the mock does not need to return it.
 contract MockBridgeAdapter is IKiraBridger {
     address public bridgeTokenIn;
-    uint256 public bridgeInAmount;
 
     event BridgeSent(uint256 indexed toChainId, address toAddress, address token, uint256 amount);
 
-    constructor(address _bridgeTokenIn, uint256 _bridgeInAmount) {
+    constructor(address _bridgeTokenIn) {
         bridgeTokenIn = _bridgeTokenIn;
-        bridgeInAmount = _bridgeInAmount;
     }
 
-    function setBridgeInput(address token, uint256 amount) external {
+    function setBridgeToken(address token) external {
         bridgeTokenIn = token;
-        bridgeInAmount = amount;
     }
 
-    function getBridgeTokenIn(uint256, TokenAmount calldata) external view returns (address, uint256) {
-        return (bridgeTokenIn, bridgeInAmount);
+    function getBridgeTokenIn(uint256, IERC20) external view returns (address) {
+        return bridgeTokenIn;
     }
 
     function sendToChain(

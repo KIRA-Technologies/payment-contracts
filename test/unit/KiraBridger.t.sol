@@ -29,7 +29,7 @@ contract KiraBridgerTest is Test {
     function setUp() public {
         gateway = address(this); // test acts as gateway
         bridgeToken = new MockERC20("Bridge Token", "BT", 6);
-        adapter = new MockBridgeAdapter(address(bridgeToken), BRIDGE_AMOUNT);
+        adapter = new MockBridgeAdapter(address(bridgeToken));
         bridger = new KiraBridger(gateway, owner);
     }
 
@@ -63,7 +63,7 @@ contract KiraBridgerTest is Test {
     function test_setChainAdapter_replaceAdapter() public {
         vm.startPrank(owner);
         bridger.setChainAdapter(DEST_CHAIN, adapter);
-        MockBridgeAdapter newAdapter = new MockBridgeAdapter(address(bridgeToken), BRIDGE_AMOUNT);
+        MockBridgeAdapter newAdapter = new MockBridgeAdapter(address(bridgeToken));
 
         vm.expectEmit(true, true, true, false);
         emit KiraBridger.ChainAdapterSet(DEST_CHAIN, address(adapter), address(newAdapter));
@@ -88,17 +88,14 @@ contract KiraBridgerTest is Test {
         vm.prank(owner);
         bridger.setChainAdapter(DEST_CHAIN, adapter);
 
-        TokenAmount memory out = TokenAmount({token: IERC20(address(bridgeToken)), amount: BRIDGE_AMOUNT});
-        (address tokenIn, uint256 inAmount) = bridger.getBridgeTokenIn(DEST_CHAIN, out);
+        address tokenIn = bridger.getBridgeTokenIn(DEST_CHAIN, IERC20(address(bridgeToken)));
 
         assertEq(tokenIn, address(bridgeToken));
-        assertEq(inAmount, BRIDGE_AMOUNT);
     }
 
     function test_getBridgeTokenIn_adapterNotSet_reverts() public {
-        TokenAmount memory out = TokenAmount({token: IERC20(address(bridgeToken)), amount: BRIDGE_AMOUNT});
         vm.expectRevert(IKiraBridger.AdapterNotSet.selector);
-        bridger.getBridgeTokenIn(DEST_CHAIN, out);
+        bridger.getBridgeTokenIn(DEST_CHAIN, IERC20(address(bridgeToken)));
     }
 
     function test_getBridgeTokenIn_adapterRemoved_reverts() public {
@@ -107,9 +104,8 @@ contract KiraBridgerTest is Test {
         bridger.setChainAdapter(DEST_CHAIN, IKiraBridger(address(0)));
         vm.stopPrank();
 
-        TokenAmount memory out = TokenAmount({token: IERC20(address(bridgeToken)), amount: BRIDGE_AMOUNT});
         vm.expectRevert(IKiraBridger.AdapterNotSet.selector);
-        bridger.getBridgeTokenIn(DEST_CHAIN, out);
+        bridger.getBridgeTokenIn(DEST_CHAIN, IERC20(address(bridgeToken)));
     }
 
     /* ================ sendToChain ================ */
@@ -154,7 +150,7 @@ contract KiraBridgerTest is Test {
 
     function test_sendToChain_eth_delegatesToAdapter() public {
         // Configure adapter for native ETH input
-        MockBridgeAdapter ethAdapter = new MockBridgeAdapter(address(0), 1 ether);
+        MockBridgeAdapter ethAdapter = new MockBridgeAdapter(address(0));
         vm.prank(owner);
         bridger.setChainAdapter(DEST_CHAIN, ethAdapter);
 
@@ -168,7 +164,7 @@ contract KiraBridgerTest is Test {
     /* ================ Multiple chains ================ */
 
     function test_setChainAdapter_multipleChains() public {
-        MockBridgeAdapter adapter2 = new MockBridgeAdapter(address(bridgeToken), 200e6);
+        MockBridgeAdapter adapter2 = new MockBridgeAdapter(address(bridgeToken));
         uint256 otherChain = 10; // Optimism
 
         vm.startPrank(owner);

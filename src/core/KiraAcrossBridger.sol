@@ -24,16 +24,6 @@ contract KiraAcrossBridger is IKiraBridger {
     struct AcrossBridgeRoute {
         address bridgeTokenIn;
         address bridgeTokenOut;
-        /// Minimum percentage fee to pay the Across relayer on the source
-        /// chain. The input amount should be at least this much larger than the
-        /// output amount.
-        /// 1% is represented as 1e16, 100% is 1e18, 50% is 5e17. This is how
-        /// Across represents percentage fees.
-        uint256 pctFee;
-        /// Minimum flat fee to pay the Across relayer on the source chain.
-        /// This fee is paid in bridgeTokenIn. The input amount should be at
-        /// least this much larger than the output amount.
-        uint256 flatFee;
     }
 
     struct ExtraData {
@@ -61,8 +51,6 @@ contract KiraAcrossBridger is IKiraBridger {
     error ETHAmountMismatch();
 
     /* ================ State ================ */
-
-    uint256 private constant ONE_HUNDRED_PERCENT = 1e18;
 
     /// Across SpokePool contract address for this chain.
     V3SpokePoolInterface public immutable SPOKE_POOL;
@@ -111,12 +99,11 @@ contract KiraAcrossBridger is IKiraBridger {
     /* ================ IKiraBridger — outbound ================ */
 
     /// @inheritdoc IKiraBridger
-    function getBridgeTokenIn(uint256 toChainId, TokenAmount calldata bridgeTokenOut)
-        external
-        view
-        returns (address bridgeTokenIn, uint256 inAmount)
-    {
-        (bridgeTokenIn, inAmount) = _getBridgeData(toChainId, bridgeTokenOut);
+    function getBridgeTokenIn(uint256 toChainId, IERC20 bridgeTokenOut) external view returns (address bridgeTokenIn) {
+        AcrossBridgeRoute memory route = bridgeRouteMapping[toChainId];
+        require(route.bridgeTokenOut != address(0), BridgeRouteNotFound());
+        require(address(bridgeTokenOut) == route.bridgeTokenOut, BadBridgeToken());
+        bridgeTokenIn = route.bridgeTokenIn;
     }
 
     /// @inheritdoc IKiraBridger
@@ -224,21 +211,5 @@ contract KiraAcrossBridger is IKiraBridger {
             message: extra.message
         });
         IERC20(bridgeTokenIn).forceApprove({spender: address(SPOKE_POOL), value: 0});
-    }
-
-    function _getBridgeData(uint256 toChainId, TokenAmount calldata bridgeTokenOut)
-        internal
-        view
-        returns (address inToken, uint256 inAmount)
-    {
-        AcrossBridgeRoute memory route = bridgeRouteMapping[toChainId];
-        require(route.bridgeTokenOut != address(0), BridgeRouteNotFound());
-        require(address(bridgeTokenOut.token) == route.bridgeTokenOut, BadBridgeToken());
-
-        uint256 amtWithPctFee = (bridgeTokenOut.amount * (ONE_HUNDRED_PERCENT + route.pctFee)) / ONE_HUNDRED_PERCENT;
-        uint256 amtWithFlatFee = bridgeTokenOut.amount + route.flatFee;
-
-        inToken = route.bridgeTokenIn;
-        inAmount = amtWithPctFee > amtWithFlatFee ? amtWithPctFee : amtWithFlatFee;
     }
 }

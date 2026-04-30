@@ -272,13 +272,13 @@ contract KiraSwapExecutorTest is Test {
         });
 
         tokenIn.mint(address(executor), amountIn);
-        // Vault cross-chain path: gateway receives minSwapAmountOut for bridging, toAddress receives the surplus.
+        // Vault cross-chain path (exactInput): gateway receives full swap output for bridging.
         (uint256 processed,) =
             executor.swapAndTransfer(_swapParams(route, minOut, gateway, "", false, false, bytes32(0)));
 
-        assertEq(processed, minOut);
-        assertEq(tokenOut.balanceOf(gateway), minOut); // gateway gets exactly what it needs to bridge
-        assertEq(tokenOut.balanceOf(toAddress), routerOut - minOut); // toAddress gets the surplus
+        assertEq(processed, routerOut); // full swap output is bridged
+        assertEq(tokenOut.balanceOf(gateway), routerOut); // gateway receives everything
+        assertEq(tokenOut.balanceOf(toAddress), 0); // no source-chain surplus diversion
     }
 
     /* ================ executeFinalCall ================ */

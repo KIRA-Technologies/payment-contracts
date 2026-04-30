@@ -67,6 +67,11 @@ struct ProcessInvoiceParams {
     IERC20 paymentToken;
     /// Cross-chain: token and amount expected on the dest chain. Ignored for same-chain; pass zeroed `TokenAmount` there.
     TokenAmount bridgeTokenOut;
+    /// Cross-chain no-swap: exact amount of `paymentToken` to send into the bridge, computed off-chain via the
+    /// Bridge protocol's API.
+    /// Cross-chain with-swap: exact amount of the swap output token to send into the bridge.
+    /// Ignored for same-chain; pass 0 there.
+    uint256 bridgeAmountIn;
     /// Signed price for `paymentToken` (slippage guard).
     PriceData paymentTokenPrice;
     /// Signed price for the swap `tokenOut` (same-chain: `toToken`; cross-chain: bridge-in token).

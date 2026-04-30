@@ -48,11 +48,7 @@ contract KiraBridger is IKiraBridger, Ownable {
     /* ================ Outbound ================ */
 
     /// @inheritdoc IKiraBridger
-    function getBridgeTokenIn(uint256 toChainId, TokenAmount calldata bridgeTokenOut)
-        external
-        view
-        returns (address bridgeTokenIn, uint256 inAmount)
-    {
+    function getBridgeTokenIn(uint256 toChainId, IERC20 bridgeTokenOut) external view returns (address bridgeTokenIn) {
         IKiraBridger adapter = chainAdapters[toChainId];
         require(address(adapter) != address(0), AdapterNotSet());
         return adapter.getBridgeTokenIn(toChainId, bridgeTokenOut);

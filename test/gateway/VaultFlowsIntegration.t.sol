@@ -111,6 +111,7 @@ contract VaultFlowIntegrationTest is IntegrationBaseTest {
     ==================================================================== */
 
     function test_flow_vault_crossChain_process_then_fastFinish_then_claim() public {
+        // bridgeAmount = input; 99e6 = output after 1 USDC bridge fee (input must exceed output).
         uint256 bridgeAmount = 100e6;
         bytes32 relaySalt = bytes32(uint256(42));
 
@@ -119,8 +120,9 @@ contract VaultFlowIntegrationTest is IntegrationBaseTest {
         address reusableVaultAddr = vaultFactory.getReusableVaultAddress(params);
 
         // Pre-compute landing using source-chain block.chainid — must be captured before vm.chainId().
+        // Landing salt includes bridgeTokenOut.amount (99e6), matching the processVaultTransfer call below.
         BridgeLandingParams memory landing =
-            _makeLandingParams(reusableVaultAddr, relaySalt, IERC20(address(bridgeToken)), bridgeAmount);
+            _makeLandingParams(reusableVaultAddr, relaySalt, IERC20(address(bridgeToken)), 99e6);
         address landingAddr = _computeLandingAddr(landing);
 
         // 1. Payer deposits bridgeToken into vault on source chain.
@@ -133,7 +135,7 @@ contract VaultFlowIntegrationTest is IntegrationBaseTest {
             _crossChainVaultTransferParams(
                 IERC20(address(bridgeToken)),
                 bridgeAmount,
-                TokenAmount({token: IERC20(address(bridgeToken)), amount: bridgeAmount}),
+                TokenAmount({token: IERC20(address(bridgeToken)), amount: 99e6}),
                 relaySalt,
                 _vaultAttestation(params, block.timestamp + 365 days)
             )
@@ -206,8 +208,8 @@ contract VaultFlowIntegrationTest is IntegrationBaseTest {
         uint256 wethOut = 1e18; // WETH expected at destination
         bytes32 relaySalt = bytes32(uint256(99));
 
-        // Configure bridge adapter so getBridgeTokenIn returns (usdc, 3000e6) for this test.
-        mockAdapter.setBridgeInput(address(usdc), usdcBridged);
+        // Configure bridge adapter so getBridgeTokenIn returns usdc for this test.
+        mockAdapter.setBridgeToken(address(usdc));
 
         // toToken = weth on destination chain.
         ReusableVaultParams memory params = _makeCrossChainVaultParams(weth);

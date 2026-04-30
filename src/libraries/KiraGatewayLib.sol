@@ -44,10 +44,13 @@ library KiraGatewayLib {
     }
 
     /// @notice Cross-chain invoice processing inputs.
+    /// @dev `bridgeAmountIn` is the exact source-side amount to send into the bridge, computed off-chain via the bridge API
+    ///      so that exactly `bridgeTokenOut.amount` arrives at the destination.
     struct ProcessInvoiceCrossChainParams {
         address invoiceVaultAddr;
         IERC20 paymentToken;
         TokenAmount bridgeTokenOut;
+        uint256 bridgeAmountIn;
         PriceData paymentTokenPrice;
         PriceData secondTokenPrice;
         SwapRoute swapRoute;
@@ -142,14 +145,17 @@ library KiraGatewayLib {
     /// @dev `params.invoiceVaultAddr` is used as bridge toAddress and refundAddress so bridged funds
     ///      land at the invoice vault on the destination chain.
     ///      Gateway must set `invoiceStates[invoiceHash] = PROCESSING` before calling.
+    /// @dev `params.bridgeAmountIn` is the exact source-side amount to send into the bridge, computed off-chain via the bridge API
     function processInvoiceCrossChain(
         GatewayConfig memory cfg,
         Invoice calldata invoice,
         ProcessInvoiceCrossChainParams calldata params
     ) public returns (uint256 paymentTokenConsumed, bool finalCallSuccess) {
-        // Get the bridge token in and amount.
-        (address bridgeTokenIn, uint256 inAmount) =
-            cfg.kiraBridger.getBridgeTokenIn(invoice.toChainId, params.bridgeTokenOut);
+        require(params.bridgeAmountIn > 0, IKiraPayGateway.ZeroAmount());
+
+        // Resolve the source-side bridge token.
+        address bridgeTokenIn = cfg.kiraBridger.getBridgeTokenIn(invoice.toChainId, params.bridgeTokenOut.token);
+        uint256 inAmount = params.bridgeAmountIn;
         IERC20 bridgeToken = params.paymentToken;
         uint256 amountProcessed = inAmount;
 
@@ -325,21 +331,18 @@ library KiraGatewayLib {
 
     /// @dev `processParams.landingAddr` is the pre-computed deterministic landing clone address.
     ///      Gateway must set `bridgeLandingUsed[landingAddr] = true` before calling.
-    ///      Surplus (availableAmount − paymentTokenConsumed) is returned to gateway for refund handling.
     ///
     function processVaultTransferCrossChain(
         GatewayConfig memory cfg,
         ReusableVaultParams calldata params,
         ProcessVaultTransferCrossChainParams calldata processParams
     ) public returns (uint256 paymentTokenConsumed, bool finalCallSuccess) {
-        // Get the bridge token in and amount.
-        (address bridgeTokenIn, uint256 inAmount) =
-            cfg.kiraBridger.getBridgeTokenIn(params.toChainId, processParams.bridgeTokenOut);
-        require(processParams.availableAmount >= inAmount, IKiraPayGateway.InsufficientAmount());
+        // Resolve the source-side bridge token.
+        address bridgeTokenIn = cfg.kiraBridger.getBridgeTokenIn(params.toChainId, processParams.bridgeTokenOut.token);
 
         IERC20 bridgeToken = processParams.paymentToken;
-        uint256 amountProcessed = inAmount;
-        paymentTokenConsumed = inAmount;
+        uint256 amountProcessed = processParams.availableAmount;
+        paymentTokenConsumed = processParams.availableAmount;
 
         if (processParams.swapRoute.router != address(0)) {
             // Sanity checks.
@@ -348,12 +351,10 @@ library KiraGatewayLib {
                 IKiraPayGateway.TokenMismatch()
             );
             require(processParams.swapRoute.amountIn == processParams.availableAmount, IKiraPayGateway.NotPaidAmount());
-            require(
-                processParams.swapRoute.surplusRecipient == params.toAddress, IKiraPayGateway.SurplusRecipientMismatch()
-            );
             require(address(processParams.swapRoute.tokenOut) == bridgeTokenIn, IKiraPayGateway.TokenMismatch());
 
             // Handle the swap and final call.
+            // minSwapAmountOut = 0: defer to slippage floor. Full swap output is bridged.
             (amountProcessed, finalCallSuccess) = _handleSwapAndFinalCall(
                 cfg,
                 processParams.paymentTokenPrice,
@@ -361,7 +362,7 @@ library KiraGatewayLib {
                 processParams.swapRoute,
                 processParams.availableAmount,
                 address(this), // gateway (address(this) == gateway)
-                inAmount,
+                0,
                 bytes(""),
                 false,
                 false,
@@ -374,6 +375,11 @@ library KiraGatewayLib {
         } else {
             // Confirm no token mismatch.
             require(address(processParams.paymentToken) == bridgeTokenIn, IKiraPayGateway.TokenMismatch());
+            // Input must exceed output.
+            require(
+                processParams.availableAmount > processParams.bridgeTokenOut.amount,
+                IKiraPayGateway.InsufficientAmount()
+            );
         }
 
         // Bridge the funds to the destination chain.

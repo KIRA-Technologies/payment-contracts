@@ -314,6 +314,7 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
                     bridgeTokenOut: TokenAmount({
                         token: params.bridgeTokenOut.token, amount: params.bridgeTokenOut.amount
                     }),
+                    bridgeAmountIn: params.bridgeAmountIn,
                     paymentTokenPrice: params.paymentTokenPrice,
                     secondTokenPrice: params.secondTokenPrice,
                     swapRoute: params.swapRoute,
@@ -515,12 +516,6 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
                     availableAmount: availableAmount
                 });
             (paymentTokenConsumed, finalCallSuccess) = cfg.processVaultTransferCrossChain(vaultParams, crossChainParams);
-
-            // Return any surplus payment tokens to the refund address.
-            uint256 surplus = availableAmount - paymentTokenConsumed;
-            if (surplus > 0) {
-                TokenUtils.transfer(processParams.paymentToken, payable(vaultParams.refundAddress), surplus);
-            }
         }
 
         emit VaultTransferProcessed(address(reusableVault), landingAddr, processParams.relaySalt);

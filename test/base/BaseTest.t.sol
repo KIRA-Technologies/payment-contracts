@@ -346,7 +346,7 @@ abstract contract BaseTest is Test {
     ///         Must be called after bridgeToken is set.
     function _deployMockPeriphery() internal {
         mockRouter = new MockSwapRouter();
-        mockAdapter = new MockBridgeAdapter(address(bridgeToken), 100e6);
+        mockAdapter = new MockBridgeAdapter(address(bridgeToken));
         mockHandler = new MockPaymentHandler();
     }
 
@@ -376,9 +376,8 @@ abstract contract BaseTest is Test {
         uint256[] memory chainIds = new uint256[](1);
         chainIds[0] = dstChainId;
         KiraAcrossBridger.AcrossBridgeRoute[] memory routes = new KiraAcrossBridger.AcrossBridgeRoute[](1);
-        routes[0] = KiraAcrossBridger.AcrossBridgeRoute({
-            bridgeTokenIn: bridgeTokenInAddr, bridgeTokenOut: bridgeTokenOutAddr, pctFee: 0, flatFee: 0
-        });
+        routes[0] =
+            KiraAcrossBridger.AcrossBridgeRoute({bridgeTokenIn: bridgeTokenInAddr, bridgeTokenOut: bridgeTokenOutAddr});
         acrossBridger = new KiraAcrossBridger(
             V3SpokePoolInterface(spokePoolAddr), address(kiraBridger), address(weth), chainIds, routes
         );
@@ -634,6 +633,7 @@ abstract contract BaseTest is Test {
     function _processInvoiceParams(
         IERC20 paymentToken,
         TokenAmount memory bridgeTokenOut,
+        uint256 inAmount,
         PriceData memory paymentTokenPrice,
         PriceData memory secondTokenPrice,
         SwapRoute memory swapRoute,
@@ -643,6 +643,7 @@ abstract contract BaseTest is Test {
         return ProcessInvoiceParams({
             paymentToken: paymentToken,
             bridgeTokenOut: bridgeTokenOut,
+            bridgeAmountIn: inAmount,
             paymentTokenPrice: paymentTokenPrice,
             secondTokenPrice: secondTokenPrice,
             swapRoute: swapRoute,
@@ -660,6 +661,7 @@ abstract contract BaseTest is Test {
         return _processInvoiceParams(
             paymentToken,
             TokenAmount({token: IERC20(address(0)), amount: 0}),
+            0,
             _emptyPriceData(),
             _emptyPriceData(),
             _noSwapRoute(),

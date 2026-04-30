@@ -141,19 +141,7 @@ contract InvoiceSameChainTest is BaseTest {
         uint256 wethVaultBefore = weth.balanceOf(invoiceFactory.getInvoiceAddress(invoice));
         uint256 recipientBefore = usdc.balanceOf(RECIPIENT);
 
-        vm.prank(RELAYER);
-        gateway.processInvoice(
-            invoice,
-            _processInvoiceParams(
-                weth,
-                TokenAmount({token: IERC20(address(0)), amount: 0}),
-                _makePriceData(address(weth), ETH_PRICE),
-                _makePriceData(address(usdc), USDC_PRICE),
-                _makeSwapRoute(weth, amountIn, usdc, amountOut),
-                "",
-                _invoiceAttestation(invoice, block.timestamp + 365 days)
-            )
-        );
+        _processInvoiceWethToUsdc(invoice, amountIn, amountOut);
 
         // Recipient should get at least toAmount
         assertGe(usdc.balanceOf(RECIPIENT) - recipientBefore, toAmount);
@@ -168,23 +156,7 @@ contract InvoiceSameChainTest is BaseTest {
         bytes32 invoiceHash = keccak256(abi.encode(invoice));
 
         _depositToInvoice(invoice, weth, amountIn);
-        SwapRoute memory route = _makeSwapRoute(weth, amountIn, usdc, 3000e6);
-        PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
-        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
-
-        vm.prank(RELAYER);
-        gateway.processInvoice(
-            invoice,
-            _processInvoiceParams(
-                weth,
-                TokenAmount({token: IERC20(address(0)), amount: 0}),
-                wethPrice,
-                usdcPrice,
-                route,
-                "",
-                _invoiceAttestation(invoice, block.timestamp + 365 days)
-            )
-        );
+        _processInvoiceWethToUsdc(invoice, amountIn, 3000e6);
 
         assertEq(uint256(gateway.invoiceStates(invoiceHash)), uint256(InvoiceState.COMPLETE));
     }
@@ -207,6 +179,7 @@ contract InvoiceSameChainTest is BaseTest {
             _processInvoiceParams(
                 weth,
                 TokenAmount({token: IERC20(address(0)), amount: 0}),
+                0,
                 _makePriceData(address(weth), ETH_PRICE),
                 _makePriceData(address(usdc), USDC_PRICE),
                 _makeSwapRoute(weth, amountIn, usdc, 3000e6),
@@ -342,6 +315,7 @@ contract InvoiceSameChainTest is BaseTest {
             _processInvoiceParams(
                 weth,
                 TokenAmount({token: IERC20(address(0)), amount: 0}),
+                0,
                 wethPrice,
                 usdcPrice,
                 route,
@@ -737,7 +711,14 @@ contract InvoiceSameChainTest is BaseTest {
         gateway.processInvoice(
             invoice,
             _processInvoiceParams(
-                weth, TokenAmount({token: IERC20(address(0)), amount: 0}), wethPrice, usdcPrice, route, "", attestation
+                weth,
+                TokenAmount({token: IERC20(address(0)), amount: 0}),
+                0,
+                wethPrice,
+                usdcPrice,
+                route,
+                "",
+                attestation
             )
         );
 
@@ -752,6 +733,28 @@ contract InvoiceSameChainTest is BaseTest {
     function _setFeeConfig(uint16 baseBps, uint16 routedBps) internal {
         vm.prank(OWNER);
         feeManager.setUserFeeConfig(USER_ID, baseBps, routedBps);
+    }
+
+    /// @dev Isolated to avoid stack-too-deep when calling processInvoice with swap params inline.
+    function _processInvoiceWethToUsdc(Invoice memory invoice, uint256 amountIn, uint256 amountOut) internal {
+        PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
+        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+        SwapRoute memory route = _makeSwapRoute(weth, amountIn, usdc, amountOut);
+        bytes memory attestation = _invoiceAttestation(invoice, block.timestamp + 365 days);
+        vm.prank(RELAYER);
+        gateway.processInvoice(
+            invoice,
+            _processInvoiceParams(
+                weth,
+                TokenAmount({token: IERC20(address(0)), amount: 0}),
+                0,
+                wethPrice,
+                usdcPrice,
+                route,
+                "",
+                attestation
+            )
+        );
     }
 }
 
