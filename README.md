@@ -108,7 +108,7 @@ forge build
 
 ```bash
 # All tests
-forge test --ir-minimum
+forge test
 ```
 
 ### Format & Lint

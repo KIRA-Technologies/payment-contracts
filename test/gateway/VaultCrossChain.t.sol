@@ -353,6 +353,108 @@ contract VaultCrossChainTest is BaseTest {
         );
     }
 
+    function test_processVaultTransfer_crossChain_withSwap_tokenMismatch_reverts() public {
+        uint256 paidAmount = 1e18; // WETH
+        uint256 bridgeOut = 3000e6; // USDC
+        mockAdapter.setBridgeToken(address(usdc)); // bridgeTokenIn = usdc
+
+        ReusableVaultParams memory params = _makeCrossChainVaultParams(IERC20(makeAddr("destToken")));
+        _depositToVault(params, weth, paidAmount);
+
+        // swapRoute.tokenIn != paymentToken
+        _assertVaultCrossChainSwapTokenInMismatch(params, paidAmount, bridgeOut);
+
+        // swapRoute.amountIn != availableAmount
+        _assertVaultCrossChainSwapNotPaidAmount(params, paidAmount, bridgeOut);
+
+        // swapRoute.tokenOut != bridgeTokenIn
+        _assertVaultCrossChainSwapTokenOutMismatch(params, paidAmount, bridgeOut);
+    }
+
+    function _assertVaultCrossChainSwapTokenInMismatch(
+        ReusableVaultParams memory params,
+        uint256 paidAmount,
+        uint256 bridgeOut
+    ) internal {
+        // tokenIn = usdc (wrong, paymentToken = weth)
+        SwapRoute memory route = _makeSwapRoute(usdc, paidAmount, usdc, bridgeOut);
+        PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
+        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+        bytes memory attestation = _vaultAttestation(params, block.timestamp + 365 days);
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.TokenMismatch.selector);
+        gateway.processVaultTransfer(
+            params,
+            ProcessVaultTransferParams({
+                paymentToken: weth,
+                paidAmount: paidAmount,
+                bridgeTokenOut: TokenAmount({token: usdc, amount: bridgeOut}),
+                relaySalt: bytes32(uint256(100)),
+                paymentTokenPrice: wethPrice,
+                secondTokenPrice: usdcPrice,
+                swapRoute: route,
+                bridgeExtraData: "",
+                attestation: attestation
+            })
+        );
+    }
+
+    function _assertVaultCrossChainSwapNotPaidAmount(
+        ReusableVaultParams memory params,
+        uint256 paidAmount,
+        uint256 bridgeOut
+    ) internal {
+        // tokenIn = weth (correct), amountIn = paidAmount - 1 (wrong, availableAmount = paidAmount)
+        SwapRoute memory route = _makeSwapRoute(weth, paidAmount - 1, usdc, bridgeOut);
+        PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
+        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+        bytes memory attestation = _vaultAttestation(params, block.timestamp + 365 days);
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.NotPaidAmount.selector);
+        gateway.processVaultTransfer(
+            params,
+            ProcessVaultTransferParams({
+                paymentToken: weth,
+                paidAmount: paidAmount,
+                bridgeTokenOut: TokenAmount({token: usdc, amount: bridgeOut}),
+                relaySalt: bytes32(uint256(100)),
+                paymentTokenPrice: wethPrice,
+                secondTokenPrice: usdcPrice,
+                swapRoute: route,
+                bridgeExtraData: "",
+                attestation: attestation
+            })
+        );
+    }
+
+    function _assertVaultCrossChainSwapTokenOutMismatch(
+        ReusableVaultParams memory params,
+        uint256 paidAmount,
+        uint256 bridgeOut
+    ) internal {
+        // tokenIn = weth (correct), amountIn = paidAmount (correct), tokenOut = bridgeToken (wrong, bridgeTokenIn = usdc)
+        SwapRoute memory route = _makeSwapRoute(weth, paidAmount, bridgeToken, bridgeOut);
+        PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
+        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+        bytes memory attestation = _vaultAttestation(params, block.timestamp + 365 days);
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.TokenMismatch.selector);
+        gateway.processVaultTransfer(
+            params,
+            ProcessVaultTransferParams({
+                paymentToken: weth,
+                paidAmount: paidAmount,
+                bridgeTokenOut: TokenAmount({token: usdc, amount: bridgeOut}),
+                relaySalt: bytes32(uint256(100)),
+                paymentTokenPrice: wethPrice,
+                secondTokenPrice: usdcPrice,
+                swapRoute: route,
+                bridgeExtraData: "",
+                attestation: attestation
+            })
+        );
+    }
+
     /* ================ fastFinishVaultTransfer — destination chain simulation ================ */
 
     function test_fastFinishVaultTransfer_success() public {
@@ -578,6 +680,65 @@ contract VaultCrossChainTest is BaseTest {
         );
     }
 
+    function test_fastFinishVaultTransfer_invalidPrice_reverts() public {
+        vm.warp(block.timestamp + MAX_PRICE_AGE + 10); // ensure _makeStalePrice doesn't underflow
+        uint256 bridgeAmount = 500e6;
+        ReusableVaultParams memory params = _makeVaultParams(usdc);
+        address vaultAddr = address(vaultFactory.createReusableVault(params));
+
+        BridgeLandingParams memory landing = _makeLandingParams(vaultAddr, bytes32(uint256(31)), usdc, bridgeAmount);
+
+        // stale bridgeTokenOutPrice → InvalidPrice
+        _assertFastFinishInvalidSellPrice(landing, params, bridgeAmount);
+
+        // valid bridgeTokenOutPrice, stale toTokenPrice → InvalidPrice
+        _assertFastFinishInvalidBuyPrice(landing, params, bridgeAmount);
+    }
+
+    function _assertFastFinishInvalidSellPrice(
+        BridgeLandingParams memory landing,
+        ReusableVaultParams memory params,
+        uint256 bridgeAmount
+    ) internal {
+        PriceData memory staleUsdcPrice = _makeStalePrice(address(usdc), USDC_PRICE);
+        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+        bytes memory attestation = _vaultAttestation(params, block.timestamp + 365 days);
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.InvalidPrice.selector);
+        gateway.fastFinishVaultTransfer(
+            landing,
+            params,
+            FastFinishVaultTransferParams({
+                amountToDeliver: bridgeAmount,
+                bridgeTokenOutPrice: staleUsdcPrice,
+                toTokenPrice: usdcPrice,
+                attestation: attestation
+            })
+        );
+    }
+
+    function _assertFastFinishInvalidBuyPrice(
+        BridgeLandingParams memory landing,
+        ReusableVaultParams memory params,
+        uint256 bridgeAmount
+    ) internal {
+        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+        PriceData memory staleUsdcPrice = _makeStalePrice(address(usdc), USDC_PRICE);
+        bytes memory attestation = _vaultAttestation(params, block.timestamp + 365 days);
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.InvalidPrice.selector);
+        gateway.fastFinishVaultTransfer(
+            landing,
+            params,
+            FastFinishVaultTransferParams({
+                amountToDeliver: bridgeAmount,
+                bridgeTokenOutPrice: usdcPrice,
+                toTokenPrice: staleUsdcPrice,
+                attestation: attestation
+            })
+        );
+    }
+
     /* ================ claimVaultTransfer — destination chain simulation ================ */
 
     function test_claimVaultTransfer_noFastFinish_noSwap_delivers() public {
@@ -727,6 +888,116 @@ contract VaultCrossChainTest is BaseTest {
         );
 
         assertGe(weth.balanceOf(RECIPIENT), recipientBefore + wethAmount);
+    }
+
+    function test_claimVaultTransfer_withSwap_tokenMismatch_reverts() public {
+        uint256 bridgeAmount = 3000e6; // USDC bridged
+        ReusableVaultParams memory params = _makeVaultParams(weth); // toToken = weth
+        address vaultAddr = address(vaultFactory.createReusableVault(params));
+
+        BridgeLandingParams memory landing = _makeLandingParams(vaultAddr, bytes32(uint256(40)), usdc, bridgeAmount);
+        _deal(usdc, _computeLandingAddr(landing), bridgeAmount); // single fund covers all three reverts
+
+        // swapRoute.tokenIn != deliverToken (usdc)
+        _assertVaultClaimSwapTokenInMismatch(landing, params, bridgeAmount);
+
+        // swapRoute.tokenOut != params.toToken (weth)
+        _assertVaultClaimSwapTokenOutMismatch(landing, params, bridgeAmount);
+
+        // swapRoute.amountIn != bridgedAmount
+        _assertVaultClaimSwapNotPaidAmount(landing, params, bridgeAmount);
+    }
+
+    function _assertVaultClaimSwapTokenInMismatch(
+        BridgeLandingParams memory landing,
+        ReusableVaultParams memory params,
+        uint256 bridgeAmount
+    ) internal {
+        // tokenIn = weth (wrong, deliverToken = usdc)
+        SwapRoute memory route = _makeSwapRoute(weth, bridgeAmount, weth, 1e18);
+        bytes memory attestation = _vaultAttestation(params, block.timestamp + 365 days);
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.TokenMismatch.selector);
+        gateway.claimVaultTransfer(
+            landing,
+            params,
+            ClaimVaultTransferParams({
+                bridgeTokenOutPrice: _emptyPriceData(),
+                toTokenPrice: _emptyPriceData(),
+                swapRoute: route,
+                attestation: attestation
+            })
+        );
+    }
+
+    function _assertVaultClaimSwapTokenOutMismatch(
+        BridgeLandingParams memory landing,
+        ReusableVaultParams memory params,
+        uint256 bridgeAmount
+    ) internal {
+        // tokenIn = usdc (correct), tokenOut = usdc (wrong, params.toToken = weth)
+        SwapRoute memory route = _makeSwapRoute(usdc, bridgeAmount, usdc, 1e18);
+        bytes memory attestation = _vaultAttestation(params, block.timestamp + 365 days);
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.TokenMismatch.selector);
+        gateway.claimVaultTransfer(
+            landing,
+            params,
+            ClaimVaultTransferParams({
+                bridgeTokenOutPrice: _emptyPriceData(),
+                toTokenPrice: _emptyPriceData(),
+                swapRoute: route,
+                attestation: attestation
+            })
+        );
+    }
+
+    function _assertVaultClaimSwapNotPaidAmount(
+        BridgeLandingParams memory landing,
+        ReusableVaultParams memory params,
+        uint256 bridgeAmount
+    ) internal {
+        // tokenIn = usdc (correct), tokenOut = weth (correct), amountIn != bridgedAmount
+        SwapRoute memory route = _makeSwapRoute(usdc, bridgeAmount - 1, weth, 1e18);
+        bytes memory attestation = _vaultAttestation(params, block.timestamp + 365 days);
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.NotPaidAmount.selector);
+        gateway.claimVaultTransfer(
+            landing,
+            params,
+            ClaimVaultTransferParams({
+                bridgeTokenOutPrice: _emptyPriceData(),
+                toTokenPrice: _emptyPriceData(),
+                swapRoute: route,
+                attestation: attestation
+            })
+        );
+    }
+
+    function test_claimVaultTransfer_noSwap_bridgeTokenMismatch_reverts() public {
+        uint256 bridgeAmount = 100e6;
+        // vaultParams.toToken = usdc, but landing.bridgeTokenOut.token = weth → TokenMismatch
+        ReusableVaultParams memory params = _makeVaultParams(usdc);
+        address vaultAddr = address(vaultFactory.createReusableVault(params));
+
+        BridgeLandingParams memory landing = _makeLandingParams(vaultAddr, bytes32(uint256(30)), weth, bridgeAmount);
+        address landingAddr = _computeLandingAddr(landing);
+        _deal(weth, landingAddr, 1e18);
+
+        PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
+
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.TokenMismatch.selector);
+        gateway.claimVaultTransfer(
+            landing,
+            params,
+            ClaimVaultTransferParams({
+                bridgeTokenOutPrice: wethPrice,
+                toTokenPrice: wethPrice,
+                swapRoute: _noSwapRoute(),
+                attestation: _vaultAttestation(params, block.timestamp + 365 days)
+            })
+        );
     }
 
     function test_claimVaultTransfer_alreadyClaimed_reverts() public {

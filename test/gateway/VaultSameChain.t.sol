@@ -204,6 +204,18 @@ contract VaultSameChainTest is BaseTest {
         );
     }
 
+    function test_processVaultTransfer_sameChain_withSwap_tokenMismatch_reverts() public {
+        uint256 paidAmount = 3000e6;
+        ReusableVaultParams memory params = _makeVaultParams(weth); // toToken = weth
+        _depositToVault(params, usdc, paidAmount); // paymentToken = usdc
+
+        // swapRoute.tokenIn != paymentToken
+        _assertVaultSwapTokenInMismatch(params, paidAmount);
+
+        // swapRoute.tokenOut != params.toToken
+        _assertVaultSwapTokenOutMismatch(params, paidAmount);
+    }
+
     /* ================ processVaultTransfer — with finalCallData ================ */
 
     function test_processVaultTransfer_sameChain_noSwap_withFinalCall() public {
@@ -309,10 +321,30 @@ contract VaultSameChainTest is BaseTest {
         );
     }
 
-    function test_processVaultTransfer_zeroRecipient_reverts() public {
+    function test_processVaultTransfer_invalidRecipient_reverts() public {
+        // toAddress = address(0)
         ReusableVaultParams memory params = _makeVaultParams(usdc);
         params.toAddress = address(0);
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.InvalidRecipient.selector);
+        gateway.processVaultTransfer(
+            params,
+            ProcessVaultTransferParams({
+                paymentToken: usdc,
+                paidAmount: 100e6,
+                bridgeTokenOut: TokenAmount({token: IERC20(address(0)), amount: 0}),
+                relaySalt: bytes32(0),
+                paymentTokenPrice: _emptyPriceData(),
+                secondTokenPrice: _emptyPriceData(),
+                swapRoute: _noSwapRoute(),
+                bridgeExtraData: "",
+                attestation: _vaultAttestation(params, block.timestamp + 365 days)
+            })
+        );
 
+        // refundAddress = address(0)
+        params = _makeVaultParams(usdc);
+        params.refundAddress = address(0);
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.InvalidRecipient.selector);
         gateway.processVaultTransfer(
@@ -586,6 +618,56 @@ contract VaultSameChainTest is BaseTest {
         );
 
         assertEq(weth.balanceOf(address(feeManager)), collectorBefore + expectedFee);
+    }
+
+    /* ================ Helpers ================ */
+
+    function _assertVaultSwapTokenInMismatch(ReusableVaultParams memory params, uint256 paidAmount) internal {
+        // tokenIn = weth (wrong, paymentToken = usdc)
+        SwapRoute memory route = _makeSwapRoute(weth, paidAmount, weth, 1e18);
+        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+        PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
+        bytes memory attestation = _vaultAttestation(params, block.timestamp + 365 days);
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.TokenMismatch.selector);
+        gateway.processVaultTransfer(
+            params,
+            ProcessVaultTransferParams({
+                paymentToken: usdc,
+                paidAmount: paidAmount,
+                bridgeTokenOut: TokenAmount({token: IERC20(address(0)), amount: 0}),
+                relaySalt: bytes32(0),
+                paymentTokenPrice: usdcPrice,
+                secondTokenPrice: wethPrice,
+                swapRoute: route,
+                bridgeExtraData: "",
+                attestation: attestation
+            })
+        );
+    }
+
+    function _assertVaultSwapTokenOutMismatch(ReusableVaultParams memory params, uint256 paidAmount) internal {
+        // tokenIn = usdc (correct), tokenOut = bridgeToken (wrong, params.toToken = weth)
+        SwapRoute memory route = _makeSwapRoute(usdc, paidAmount, bridgeToken, 1e18);
+        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+        PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
+        bytes memory attestation = _vaultAttestation(params, block.timestamp + 365 days);
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.TokenMismatch.selector);
+        gateway.processVaultTransfer(
+            params,
+            ProcessVaultTransferParams({
+                paymentToken: usdc,
+                paidAmount: paidAmount,
+                bridgeTokenOut: TokenAmount({token: IERC20(address(0)), amount: 0}),
+                relaySalt: bytes32(0),
+                paymentTokenPrice: usdcPrice,
+                secondTokenPrice: wethPrice,
+                swapRoute: route,
+                bridgeExtraData: "",
+                attestation: attestation
+            })
+        );
     }
 
     /* ================ Fuzz ================ */

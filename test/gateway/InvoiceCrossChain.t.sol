@@ -180,11 +180,12 @@ contract InvoiceCrossChainTest is BaseTest {
         );
     }
 
-    function test_processInvoice_crossChain_zeroInAmount_reverts() public {
+    function test_processInvoice_crossChain_noSwap_invalidBridgeAmount_reverts() public {
         uint256 bridgeAmount = 100e6;
         Invoice memory invoice = _makeCrossChainInvoice(usdc, bridgeAmount);
-        _depositToInvoice(invoice, bridgeToken, bridgeAmount);
+        _depositToInvoice(invoice, bridgeToken, bridgeAmount - 1); // underfunded by 1
 
+        // bridgeAmountIn = 0 → ZeroAmount (checked before availableAmount)
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.ZeroAmount.selector);
         gateway.processInvoice(
@@ -192,7 +193,24 @@ contract InvoiceCrossChainTest is BaseTest {
             _processInvoiceParams(
                 bridgeToken,
                 TokenAmount({token: bridgeToken, amount: bridgeAmount}),
-                0, // bridgeAmountIn = 0 → ZeroAmount
+                0,
+                _emptyPriceData(),
+                _emptyPriceData(),
+                _noSwapRoute(),
+                "",
+                _invoiceAttestation(invoice, block.timestamp + 365 days)
+            )
+        );
+
+        // bridgeAmountIn > availableAmount → InsufficientAmount
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.InsufficientAmount.selector);
+        gateway.processInvoice(
+            invoice,
+            _processInvoiceParams(
+                bridgeToken,
+                TokenAmount({token: bridgeToken, amount: bridgeAmount}),
+                bridgeAmount,
                 _emptyPriceData(),
                 _emptyPriceData(),
                 _noSwapRoute(),
@@ -237,6 +255,69 @@ contract InvoiceCrossChainTest is BaseTest {
                 _noSwapRoute(),
                 "",
                 _invoiceAttestation(invoice, block.timestamp + 365 days)
+            )
+        );
+    }
+
+    function test_processInvoice_crossChain_withSwap_tokenMismatch_reverts() public {
+        uint256 amountIn = 1e18;
+        uint256 bridgeOut = 3000e6;
+        mockAdapter.setBridgeToken(address(usdc)); // bridgeTokenIn = usdc
+
+        Invoice memory invoice = _makeCrossChainInvoice(IERC20(makeAddr("destToken")), 50e18);
+        _depositToInvoice(invoice, weth, amountIn);
+
+        // swapRoute.tokenIn != paymentToken
+        _assertCrossChainSwapTokenInMismatch(invoice, amountIn, bridgeOut);
+
+        // swapRoute.tokenOut != bridgeTokenIn
+        _assertCrossChainSwapTokenOutMismatch(invoice, amountIn, bridgeOut);
+    }
+
+    function _assertCrossChainSwapTokenInMismatch(Invoice memory invoice, uint256 amountIn, uint256 bridgeOut)
+        internal
+    {
+        SwapRoute memory route = _makeSwapRoute(usdc, amountIn, usdc, bridgeOut);
+        PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
+        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+        bytes memory attestation = _invoiceAttestation(invoice, block.timestamp + 365 days);
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.TokenMismatch.selector);
+        gateway.processInvoice(
+            invoice,
+            _processInvoiceParams(
+                weth,
+                TokenAmount({token: usdc, amount: bridgeOut}),
+                bridgeOut,
+                wethPrice,
+                usdcPrice,
+                route,
+                "",
+                attestation
+            )
+        );
+    }
+
+    function _assertCrossChainSwapTokenOutMismatch(Invoice memory invoice, uint256 amountIn, uint256 bridgeOut)
+        internal
+    {
+        SwapRoute memory route = _makeSwapRoute(weth, amountIn, weth, bridgeOut);
+        PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
+        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+        bytes memory attestation = _invoiceAttestation(invoice, block.timestamp + 365 days);
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.TokenMismatch.selector);
+        gateway.processInvoice(
+            invoice,
+            _processInvoiceParams(
+                weth,
+                TokenAmount({token: usdc, amount: bridgeOut}),
+                bridgeOut,
+                wethPrice,
+                usdcPrice,
+                route,
+                "",
+                attestation
             )
         );
     }

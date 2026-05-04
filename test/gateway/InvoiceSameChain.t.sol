@@ -262,6 +262,16 @@ contract InvoiceSameChainTest is BaseTest {
         );
     }
 
+    function test_processInvoice_zeroToAmount_reverts() public {
+        // invoice.toAmount = 0 → ZeroAmount in validateInvoice (distinct from empty-vault ZeroAmount above)
+        Invoice memory invoice = _makeInvoice(usdc, 0);
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.ZeroAmount.selector);
+        gateway.processInvoice(
+            invoice, _defaultProcessInvoiceParams(usdc, _invoiceAttestation(invoice, block.timestamp + 365 days))
+        );
+    }
+
     function test_processInvoice_zeroExpiry_reverts() public {
         Invoice memory invoice = _makeInvoice(usdc, 100e6);
         invoice.expiresAt = 0;
@@ -273,10 +283,19 @@ contract InvoiceSameChainTest is BaseTest {
         );
     }
 
-    function test_processInvoice_zeroRecipient_reverts() public {
+    function test_processInvoice_invalidRecipient_reverts() public {
+        // recipientAddress = address(0)
         Invoice memory invoice = _makeInvoice(usdc, 100e6);
         invoice.recipientAddress = address(0);
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.InvalidRecipient.selector);
+        gateway.processInvoice(
+            invoice, _defaultProcessInvoiceParams(usdc, _invoiceAttestation(invoice, block.timestamp + 365 days))
+        );
 
+        // refundAddress = address(0)
+        invoice = _makeInvoice(usdc, 100e6);
+        invoice.refundAddress = address(0);
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.InvalidRecipient.selector);
         gateway.processInvoice(
@@ -293,6 +312,105 @@ contract InvoiceSameChainTest is BaseTest {
         vm.expectRevert(IKiraPayGateway.TokenMismatch.selector);
         gateway.processInvoice(
             invoice, _defaultProcessInvoiceParams(weth, _invoiceAttestation(invoice, block.timestamp + 365 days))
+        );
+    }
+
+    function test_processInvoice_withSwap_tokenMismatch_reverts() public {
+        uint256 amountIn = 1e18;
+        Invoice memory invoice = _makeInvoice(usdc, 2990e6);
+        _depositToInvoice(invoice, weth, amountIn);
+
+        // swapRoute.tokenIn != paymentToken
+        _assertSwapTokenInMismatch(invoice, amountIn);
+
+        // swapRoute.tokenOut != invoice.toToken
+        _assertSwapTokenOutMismatch(invoice, amountIn);
+
+        // route tokens correct, buyPrice.token != route.tokenOut → TokenMismatch in _handleSwapAndFinalCall
+        _assertHandleSwapBuyPriceTokenMismatch(invoice, amountIn);
+    }
+
+    function _assertSwapTokenInMismatch(Invoice memory invoice, uint256 amountIn) internal {
+        SwapRoute memory route = _makeSwapRoute(usdc, amountIn, usdc, 2990e6);
+        PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
+        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+        bytes memory attestation = _invoiceAttestation(invoice, block.timestamp + 365 days);
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.TokenMismatch.selector);
+        gateway.processInvoice(
+            invoice,
+            _processInvoiceParams(
+                weth,
+                TokenAmount({token: IERC20(address(0)), amount: 0}),
+                0,
+                wethPrice,
+                usdcPrice,
+                route,
+                "",
+                attestation
+            )
+        );
+    }
+
+    function _assertSwapTokenOutMismatch(Invoice memory invoice, uint256 amountIn) internal {
+        SwapRoute memory route = _makeSwapRoute(weth, amountIn, bridgeToken, 2990e6);
+        PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
+        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+        bytes memory attestation = _invoiceAttestation(invoice, block.timestamp + 365 days);
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.TokenMismatch.selector);
+        gateway.processInvoice(
+            invoice,
+            _processInvoiceParams(
+                weth,
+                TokenAmount({token: IERC20(address(0)), amount: 0}),
+                0,
+                wethPrice,
+                usdcPrice,
+                route,
+                "",
+                attestation
+            )
+        );
+    }
+
+    function test_processInvoice_withSwap_invalidPrice_reverts() public {
+        vm.warp(block.timestamp + MAX_PRICE_AGE + 10); // ensure _makeStalePrice doesn't underflow
+        uint256 amountIn = 1e18;
+        Invoice memory invoice = _makeInvoice(usdc, 2990e6);
+        _depositToInvoice(invoice, weth, amountIn);
+
+        // stale paymentTokenPrice → InvalidPrice
+        _assertHandleSwapInvalidSellPrice(invoice, amountIn);
+
+        // valid paymentTokenPrice, stale secondTokenPrice → InvalidPrice
+        _assertHandleSwapInvalidBuyPrice(invoice, amountIn);
+    }
+
+    function test_processInvoice_withSwap_insufficientAmount_reverts() public {
+        uint256 deposit = 0.5e18; // 0.5 WETH deposited
+        uint256 routeAmountIn = 1e18; // route wants 1 WETH → availableAmount < route.amountIn
+        Invoice memory invoice = _makeInvoice(usdc, 2990e6);
+        _depositToInvoice(invoice, weth, deposit);
+
+        SwapRoute memory route = _makeSwapRoute(weth, routeAmountIn, usdc, 2990e6);
+        PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
+        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.InsufficientAmount.selector);
+        gateway.processInvoice(
+            invoice,
+            _processInvoiceParams(
+                weth,
+                TokenAmount({token: IERC20(address(0)), amount: 0}),
+                0,
+                wethPrice,
+                usdcPrice,
+                route,
+                "",
+                _invoiceAttestation(invoice, block.timestamp + 365 days)
+            )
         );
     }
 
@@ -505,6 +623,88 @@ contract InvoiceSameChainTest is BaseTest {
         );
 
         assertGe(weth.balanceOf(RECIPIENT), recipientWethBefore + swapAmountOut);
+    }
+
+    function test_claimInvoice_withSwap_tokenMismatch_reverts() public {
+        uint256 bridgeAmount = 3000e6;
+        uint256 swapAmountOut = 1e18;
+
+        Invoice memory invoice = Invoice({
+            toChainId: block.chainid,
+            userId: USER_ID,
+            recipientAddress: RECIPIENT,
+            toToken: weth,
+            toAmount: swapAmountOut,
+            refundAddress: REFUND_ADDR,
+            nonce: 1,
+            expiresAt: block.timestamp + 1 hours,
+            finalCallData: ""
+        });
+
+        // One deposit covers both assertions — each revert rolls back the sweep.
+        _deal(usdc, invoiceFactory.getInvoiceAddress(invoice), bridgeAmount);
+
+        // swapRoute.tokenIn != bridgeTokenOut.token
+        _assertClaimSwapTokenInMismatch(invoice, bridgeAmount);
+
+        // swapRoute.tokenOut != invoice.toToken
+        _assertClaimSwapTokenOutMismatch(invoice, bridgeAmount);
+    }
+
+    function test_claimInvoice_noSwap_bridgeTokenMismatch_reverts() public {
+        uint256 bridgeAmount = 100e6;
+        // invoice.toToken = usdc, bridgeTokenOut.token = weth → TokenMismatch in no-swap branch
+        Invoice memory invoice = _makeInvoice(usdc, bridgeAmount);
+        _deal(weth, invoiceFactory.getInvoiceAddress(invoice), 1e18);
+
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.TokenMismatch.selector);
+        gateway.claimInvoice(
+            invoice,
+            ClaimInvoiceParams({
+                bridgeTokenOut: TokenAmount({token: weth, amount: 1e18}),
+                bridgeTokenOutPrice: _emptyPriceData(),
+                toTokenPrice: _emptyPriceData(),
+                swapRoute: _noSwapRoute(),
+                attestation: _invoiceAttestation(invoice, block.timestamp + 365 days)
+            })
+        );
+    }
+
+    function _assertClaimSwapTokenInMismatch(Invoice memory invoice, uint256 bridgeAmount) internal {
+        // tokenIn = weth, but bridgeTokenOut.token = usdc → TokenMismatch
+        SwapRoute memory route = _makeSwapRoute(weth, bridgeAmount, weth, invoice.toAmount);
+        bytes memory attestation = _invoiceAttestation(invoice, block.timestamp + 365 days);
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.TokenMismatch.selector);
+        gateway.claimInvoice(
+            invoice,
+            ClaimInvoiceParams({
+                bridgeTokenOut: TokenAmount({token: usdc, amount: bridgeAmount}),
+                bridgeTokenOutPrice: _emptyPriceData(),
+                toTokenPrice: _emptyPriceData(),
+                swapRoute: route,
+                attestation: attestation
+            })
+        );
+    }
+
+    function _assertClaimSwapTokenOutMismatch(Invoice memory invoice, uint256 bridgeAmount) internal {
+        // tokenIn = usdc (correct), tokenOut = bridgeToken (wrong, invoice.toToken = weth)
+        SwapRoute memory route = _makeSwapRoute(usdc, bridgeAmount, bridgeToken, invoice.toAmount);
+        bytes memory attestation = _invoiceAttestation(invoice, block.timestamp + 365 days);
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.TokenMismatch.selector);
+        gateway.claimInvoice(
+            invoice,
+            ClaimInvoiceParams({
+                bridgeTokenOut: TokenAmount({token: usdc, amount: bridgeAmount}),
+                bridgeTokenOutPrice: _emptyPriceData(),
+                toTokenPrice: _emptyPriceData(),
+                swapRoute: route,
+                attestation: attestation
+            })
+        );
     }
 
     function test_claimInvoice_alreadyClaimed_reverts() public {
@@ -729,6 +929,72 @@ contract InvoiceSameChainTest is BaseTest {
     }
 
     /* ================ Helpers ================ */
+
+    function _assertHandleSwapBuyPriceTokenMismatch(Invoice memory invoice, uint256 amountIn) internal {
+        // route.tokenOut = usdc (correct, passes pre-check), buyPrice.token = weth → TokenMismatch in _handleSwapAndFinalCall
+        SwapRoute memory route = _makeSwapRoute(weth, amountIn, usdc, 2990e6);
+        PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
+        bytes memory attestation = _invoiceAttestation(invoice, block.timestamp + 365 days);
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.TokenMismatch.selector);
+        gateway.processInvoice(
+            invoice,
+            _processInvoiceParams(
+                weth,
+                TokenAmount({token: IERC20(address(0)), amount: 0}),
+                0,
+                wethPrice,
+                wethPrice, // buyPrice.token = weth ≠ route.tokenOut (usdc)
+                route,
+                "",
+                attestation
+            )
+        );
+    }
+
+    function _assertHandleSwapInvalidSellPrice(Invoice memory invoice, uint256 amountIn) internal {
+        SwapRoute memory route = _makeSwapRoute(weth, amountIn, usdc, 2990e6);
+        PriceData memory staleSellPrice = _makeStalePrice(address(weth), ETH_PRICE);
+        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+        bytes memory attestation = _invoiceAttestation(invoice, block.timestamp + 365 days);
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.InvalidPrice.selector);
+        gateway.processInvoice(
+            invoice,
+            _processInvoiceParams(
+                weth,
+                TokenAmount({token: IERC20(address(0)), amount: 0}),
+                0,
+                staleSellPrice,
+                usdcPrice,
+                route,
+                "",
+                attestation
+            )
+        );
+    }
+
+    function _assertHandleSwapInvalidBuyPrice(Invoice memory invoice, uint256 amountIn) internal {
+        SwapRoute memory route = _makeSwapRoute(weth, amountIn, usdc, 2990e6);
+        PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
+        PriceData memory staleBuyPrice = _makeStalePrice(address(usdc), USDC_PRICE);
+        bytes memory attestation = _invoiceAttestation(invoice, block.timestamp + 365 days);
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.InvalidPrice.selector);
+        gateway.processInvoice(
+            invoice,
+            _processInvoiceParams(
+                weth,
+                TokenAmount({token: IERC20(address(0)), amount: 0}),
+                0,
+                wethPrice,
+                staleBuyPrice,
+                route,
+                "",
+                attestation
+            )
+        );
+    }
 
     function _setFeeConfig(uint16 baseBps, uint16 routedBps) internal {
         vm.prank(OWNER);
