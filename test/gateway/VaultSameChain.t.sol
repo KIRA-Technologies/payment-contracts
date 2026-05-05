@@ -168,6 +168,107 @@ contract VaultSameChainTest is BaseTest {
         assertGe(weth.balanceOf(RECIPIENT), recipientWethBefore + wethOut);
     }
 
+    function test_processVaultTransfer_sameChain_withSwap_withFinalCall() public {
+        uint256 paidAmount = 3000e6; // USDC
+        uint256 wethOut = 1e18; // WETH to process through handler
+        bytes memory handlerCalldata = abi.encodeCall(MockPaymentHandler.handleERC20, (weth, wethOut, ""));
+        bytes memory finalCallData = abi.encode(address(mockHandler), handlerCalldata);
+
+        ReusableVaultParams memory params = ReusableVaultParams({
+            toChainId: block.chainid,
+            userId: USER_ID,
+            toToken: weth,
+            toAddress: RECIPIENT,
+            refundAddress: REFUND_ADDR,
+            finalCallData: finalCallData,
+            expiresAt: block.timestamp + 1 hours
+        });
+        _depositToVault(params, usdc, paidAmount);
+
+        SwapRoute memory route = SwapRoute({
+            router: address(mockRouter),
+            data: abi.encodeCall(MockSwapRouter.swap, (address(usdc), paidAmount, address(weth), wethOut)),
+            tokenIn: usdc,
+            amountIn: paidAmount,
+            tokenOut: weth,
+            surplusRecipient: RECIPIENT
+        });
+
+        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+        PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
+        uint256 handlerBefore = weth.balanceOf(address(mockHandler));
+
+        vm.prank(RELAYER);
+        gateway.processVaultTransfer(
+            params,
+            ProcessVaultTransferParams({
+                paymentToken: usdc,
+                paidAmount: paidAmount,
+                bridgeTokenOut: TokenAmount({token: IERC20(address(0)), amount: 0}),
+                relaySalt: bytes32(0),
+                paymentTokenPrice: usdcPrice,
+                secondTokenPrice: wethPrice,
+                swapRoute: route,
+                bridgeExtraData: "",
+                attestation: _vaultAttestation(params, block.timestamp + 365 days)
+            })
+        );
+
+        assertEq(weth.balanceOf(address(mockHandler)) - handlerBefore, wethOut);
+    }
+
+    function test_processVaultTransfer_sameChain_withSwap_withFinalCall_refundsOnFailure() public {
+        uint256 paidAmount = 3000e6; // USDC
+        uint256 wethOut = 1e18; // WETH swapped amount
+        bytes memory handlerCalldata = abi.encodeCall(MockPaymentHandler.handleERC20, (weth, wethOut, ""));
+        bytes memory finalCallData = abi.encode(address(mockHandler), handlerCalldata);
+
+        ReusableVaultParams memory params = ReusableVaultParams({
+            toChainId: block.chainid,
+            userId: USER_ID,
+            toToken: weth,
+            toAddress: RECIPIENT,
+            refundAddress: REFUND_ADDR,
+            finalCallData: finalCallData,
+            expiresAt: block.timestamp + 1 hours
+        });
+        _depositToVault(params, usdc, paidAmount);
+
+        SwapRoute memory route = SwapRoute({
+            router: address(mockRouter),
+            data: abi.encodeCall(MockSwapRouter.swap, (address(usdc), paidAmount, address(weth), wethOut)),
+            tokenIn: usdc,
+            amountIn: paidAmount,
+            tokenOut: weth,
+            surplusRecipient: RECIPIENT
+        });
+
+        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+        PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
+        uint256 recipientBefore = weth.balanceOf(RECIPIENT);
+        uint256 handlerBefore = weth.balanceOf(address(mockHandler));
+        mockHandler.setRevert(true);
+
+        vm.prank(RELAYER);
+        gateway.processVaultTransfer(
+            params,
+            ProcessVaultTransferParams({
+                paymentToken: usdc,
+                paidAmount: paidAmount,
+                bridgeTokenOut: TokenAmount({token: IERC20(address(0)), amount: 0}),
+                relaySalt: bytes32(0),
+                paymentTokenPrice: usdcPrice,
+                secondTokenPrice: wethPrice,
+                swapRoute: route,
+                bridgeExtraData: "",
+                attestation: _vaultAttestation(params, block.timestamp + 365 days)
+            })
+        );
+
+        assertEq(weth.balanceOf(address(mockHandler)) - handlerBefore, 0);
+        assertEq(weth.balanceOf(RECIPIENT) - recipientBefore, wethOut);
+    }
+
     function test_processVaultTransfer_sameChain_withSwap_amountInMustEqualAvailable() public {
         uint256 paidAmount = 3000e6;
         ReusableVaultParams memory params = _makeVaultParams(weth);

@@ -9,7 +9,7 @@ import {TokenAmount} from "../../src/libraries/TokenUtils.sol";
 import {PriceData} from "../../src/interfaces/IKiraPayPricer.sol";
 
 import {BaseTest} from "../base/BaseTest.t.sol";
-import {MockPaymentHandler} from "../base/MockContracts.sol";
+import {MockPaymentHandler, MockSwapRouter} from "../base/MockContracts.sol";
 
 /// @notice Integration tests for same-chain invoice payment flows.
 contract InvoiceSameChainTest is BaseTest {
@@ -190,6 +190,54 @@ contract InvoiceSameChainTest is BaseTest {
 
         // Handler received the tokens
         assertGe(usdc.balanceOf(address(mockHandler)) - handlerBefore, toAmount);
+    }
+
+    function test_processInvoice_sameChain_withSwap_nativeEthToErc20() public {
+        uint256 amountIn = 1e18; // 1 ETH
+        uint256 toAmount = 2990e6; // 2990 USDC required by invoice
+        uint256 amountOut = 3000e6; // router pays out 3000 USDC (10 USDC surplus)
+
+        Invoice memory invoice = _makeInvoice(usdc, toAmount);
+        _depositEthToInvoice(invoice, amountIn);
+
+        uint256 recipientBefore = usdc.balanceOf(RECIPIENT);
+        uint256 refundBefore = usdc.balanceOf(REFUND_ADDR);
+
+        // Build the ETH → USDC calldata that exercises the native-ETH branch:
+        //   (bool success,) = params.route.router.call{value: params.route.amountIn}(params.route.data)
+        bytes memory swapData = mockRouter.buildSwapEthData(address(usdc), amountOut);
+        SwapRoute memory route = SwapRoute({
+            router: address(mockRouter),
+            data: swapData,
+            tokenIn: IERC20(address(0)), // native ETH — triggers the {value: amountIn} branch
+            amountIn: amountIn,
+            tokenOut: usdc,
+            surplusRecipient: REFUND_ADDR
+        });
+
+        PriceData memory ethPrice = _makePriceData(address(0), ETH_PRICE);
+        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+        bytes memory attestation = _invoiceAttestation(invoice, block.timestamp + 365 days);
+
+        vm.prank(RELAYER);
+        gateway.processInvoice(
+            invoice,
+            _processInvoiceParams(
+                IERC20(address(0)), // paymentToken = native ETH
+                TokenAmount({token: IERC20(address(0)), amount: 0}),
+                0,
+                ethPrice,
+                usdcPrice,
+                route,
+                "",
+                attestation
+            )
+        );
+
+        // Recipient receives at least toAmount USDC
+        assertGe(usdc.balanceOf(RECIPIENT) - recipientBefore, toAmount);
+        // Surplus (3000 - 2990 = 10 USDC) goes to the refund address
+        assertEq(usdc.balanceOf(REFUND_ADDR) - refundBefore, amountOut - toAmount);
     }
 
     function test_processInvoice_sameChain_noSwap_withFinalCall() public {

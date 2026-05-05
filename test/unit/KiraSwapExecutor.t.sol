@@ -11,6 +11,18 @@ import {SwapRoute} from "../../src/libraries/KiraPayTypes.sol";
 
 import {MockERC20, MockSwapRouter, MockPaymentHandler} from "../base/MockContracts.sol";
 
+contract MockProtocolFeeManager {
+    uint256 internal _fee;
+
+    function setFee(uint256 fee_) external {
+        _fee = fee_;
+    }
+
+    function computeFee(uint256, bool, bytes32) external view returns (uint256 fee) {
+        return _fee;
+    }
+}
+
 /// @notice Unit tests for KiraSwapExecutor (isolated).
 contract KiraSwapExecutorTest is Test {
     /* ================ State ================ */
@@ -47,6 +59,14 @@ contract KiraSwapExecutorTest is Test {
 
     function test_constructor_setsGateway() public view {
         assertEq(executor.GATEWAY(), gateway);
+    }
+
+    function test_constructor_setsProtocolFeeManager() public {
+        MockProtocolFeeManager feeManager = new MockProtocolFeeManager();
+        KiraSwapExecutor executorWithFeeManager =
+            new KiraSwapExecutor(gateway, IProtocolFeeManager(address(feeManager)), owner);
+
+        assertEq(address(executorWithFeeManager.protocolFeeManager()), address(feeManager));
     }
 
     function test_constructor_zeroGateway_reverts() public {
@@ -279,6 +299,58 @@ contract KiraSwapExecutorTest is Test {
         assertEq(processed, routerOut); // full swap output is bridged
         assertEq(tokenOut.balanceOf(gateway), routerOut); // gateway receives everything
         assertEq(tokenOut.balanceOf(toAddress), 0); // no source-chain surplus diversion
+    }
+
+    function test_swapAndTransfer_vault_collectFee_zeroFeeManager_skipsFee() public {
+        _addRouter();
+        uint256 amountIn = 100e18;
+        uint256 amountOut = 3000e6;
+        bytes32 userId = bytes32(uint256(123));
+        address vaultRecipient = makeAddr("vaultRecipient");
+
+        tokenIn.mint(address(executor), amountIn);
+        SwapRoute memory route = _makeRoute(amountIn, amountOut);
+
+        (uint256 processed,) =
+            executor.swapAndTransfer(_swapParams(route, amountOut, vaultRecipient, "", false, true, userId));
+
+        // Fee manager is address(0) in setUp, so amount is transferred untouched.
+        assertEq(processed, amountOut);
+        assertEq(tokenOut.balanceOf(vaultRecipient), amountOut);
+    }
+
+    function test_swapAndTransfer_vault_collectFee_nonZeroFeeManager_chargesFee() public {
+        MockProtocolFeeManager feeManager = new MockProtocolFeeManager();
+        uint256 fee = 25e6;
+        feeManager.setFee(fee);
+        KiraSwapExecutor executorWithFeeManager =
+            new KiraSwapExecutor(gateway, IProtocolFeeManager(address(feeManager)), owner);
+
+        vm.prank(owner);
+        executorWithFeeManager.addRouter(address(router));
+
+        uint256 amountIn = 100e18;
+        uint256 amountOut = 3000e6;
+        bytes32 userId = bytes32(uint256(456));
+        address vaultRecipient = makeAddr("vaultRecipientWithFee");
+
+        tokenIn.mint(address(executorWithFeeManager), amountIn);
+        SwapRoute memory route = SwapRoute({
+            router: address(router),
+            data: abi.encodeCall(MockSwapRouter.swap, (address(tokenIn), amountIn, address(tokenOut), amountOut)),
+            tokenIn: tokenIn,
+            amountIn: amountIn,
+            tokenOut: tokenOut,
+            surplusRecipient: refundAddr
+        });
+
+        (uint256 processed,) = executorWithFeeManager.swapAndTransfer(
+            _swapParams(route, amountOut, vaultRecipient, "", false, true, userId)
+        );
+
+        assertEq(processed, amountOut - fee);
+        assertEq(tokenOut.balanceOf(vaultRecipient), amountOut - fee);
+        assertEq(tokenOut.balanceOf(address(feeManager)), fee);
     }
 
     /* ================ executeFinalCall ================ */
