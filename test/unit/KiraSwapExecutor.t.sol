@@ -181,7 +181,7 @@ contract KiraSwapExecutorTest is Test {
         // For invoice: transfers exactly minSwapAmountOut to recipient
         assertEq(processed, amountOut);
         assertEq(tokenOut.balanceOf(recipient), amountOut);
-        // Surplus (amountOut - minAmountOut) goes to surplusRecipient; here amountOut == min, so no surplus
+        // amountOut == minOut so no surplus; full amount goes to recipient
     }
 
     function test_swapAndTransfer_invoice_withSurplus_surplusToRecipient() public {
@@ -196,21 +196,15 @@ contract KiraSwapExecutorTest is Test {
         // Build a route that gives 3100 but min is 3000
         bytes memory data =
             abi.encodeCall(MockSwapRouter.swap, (address(tokenIn), amountIn, address(tokenOut), routerOut));
-        SwapRoute memory route = SwapRoute({
-            router: address(router),
-            data: data,
-            tokenIn: tokenIn,
-            amountIn: amountIn,
-            tokenOut: tokenOut,
-            surplusRecipient: refundAddr
-        });
+        SwapRoute memory route =
+            SwapRoute({router: address(router), data: data, tokenIn: tokenIn, amountIn: amountIn, tokenOut: tokenOut});
 
         tokenIn.mint(address(executor), amountIn);
         executor.swapAndTransfer(_swapParams(route, minOut, recipient, "", true, false, bytes32(0)));
 
-        // Recipient gets minOut, surplus goes to surplusRecipient
-        assertEq(tokenOut.balanceOf(recipient), minOut);
-        assertEq(tokenOut.balanceOf(refundAddr), routerOut - minOut);
+        // Recipient gets full swap output (minOut + surplus)
+        assertEq(tokenOut.balanceOf(recipient), routerOut);
+        assertEq(tokenOut.balanceOf(refundAddr), 0);
     }
 
     function test_swapAndTransfer_invoice_withFinalCall_callsHandler() public {
@@ -259,8 +253,7 @@ contract KiraSwapExecutorTest is Test {
             data: abi.encodeCall(MockSwapRouter.swap, (address(tokenIn), amountIn, address(tokenOut), amountOut)),
             tokenIn: tokenIn,
             amountIn: amountIn,
-            tokenOut: tokenOut,
-            surplusRecipient: vaultRecipient // used on cross-chain / invoice branches;
+            tokenOut: tokenOut
         });
 
         // Same-chain vault with no final call: executor sends full tokenOut balance to `recipient`
@@ -282,14 +275,8 @@ contract KiraSwapExecutorTest is Test {
 
         bytes memory data =
             abi.encodeCall(MockSwapRouter.swap, (address(tokenIn), amountIn, address(tokenOut), routerOut));
-        SwapRoute memory route = SwapRoute({
-            router: address(router),
-            data: data,
-            tokenIn: tokenIn,
-            amountIn: amountIn,
-            tokenOut: tokenOut,
-            surplusRecipient: toAddress
-        });
+        SwapRoute memory route =
+            SwapRoute({router: address(router), data: data, tokenIn: tokenIn, amountIn: amountIn, tokenOut: tokenOut});
 
         tokenIn.mint(address(executor), amountIn);
         // Vault cross-chain path (exactInput): gateway receives full swap output for bridging.
@@ -340,8 +327,7 @@ contract KiraSwapExecutorTest is Test {
             data: abi.encodeCall(MockSwapRouter.swap, (address(tokenIn), amountIn, address(tokenOut), amountOut)),
             tokenIn: tokenIn,
             amountIn: amountIn,
-            tokenOut: tokenOut,
-            surplusRecipient: refundAddr
+            tokenOut: tokenOut
         });
 
         (uint256 processed,) = executorWithFeeManager.swapAndTransfer(
@@ -436,14 +422,8 @@ contract KiraSwapExecutorTest is Test {
     function _makeRoute(uint256 amountIn, uint256 amountOut) internal view returns (SwapRoute memory) {
         bytes memory data =
             abi.encodeCall(MockSwapRouter.swap, (address(tokenIn), amountIn, address(tokenOut), amountOut));
-        return SwapRoute({
-            router: address(router),
-            data: data,
-            tokenIn: tokenIn,
-            amountIn: amountIn,
-            tokenOut: tokenOut,
-            surplusRecipient: refundAddr
-        });
+        return
+            SwapRoute({router: address(router), data: data, tokenIn: tokenIn, amountIn: amountIn, tokenOut: tokenOut});
     }
 
     function _swapParams(

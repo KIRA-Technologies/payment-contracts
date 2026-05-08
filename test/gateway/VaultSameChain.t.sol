@@ -142,8 +142,7 @@ contract VaultSameChainTest is BaseTest {
             data: abi.encodeCall(MockSwapRouter.swap, (address(usdc), paidAmount, address(weth), wethOut)),
             tokenIn: usdc,
             amountIn: paidAmount,
-            tokenOut: weth,
-            surplusRecipient: RECIPIENT
+            tokenOut: weth
         });
 
         PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
@@ -192,8 +191,7 @@ contract VaultSameChainTest is BaseTest {
             data: abi.encodeCall(MockSwapRouter.swap, (address(usdc), paidAmount, address(weth), wethOut)),
             tokenIn: usdc,
             amountIn: paidAmount,
-            tokenOut: weth,
-            surplusRecipient: RECIPIENT
+            tokenOut: weth
         });
 
         PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
@@ -241,8 +239,7 @@ contract VaultSameChainTest is BaseTest {
             data: abi.encodeCall(MockSwapRouter.swap, (address(usdc), paidAmount, address(weth), wethOut)),
             tokenIn: usdc,
             amountIn: paidAmount,
-            tokenOut: weth,
-            surplusRecipient: RECIPIENT
+            tokenOut: weth
         });
 
         PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
@@ -282,8 +279,7 @@ contract VaultSameChainTest is BaseTest {
             data: abi.encodeCall(MockSwapRouter.swap, (address(usdc), paidAmount - 1, address(weth), 1e18)),
             tokenIn: usdc,
             amountIn: paidAmount - 1, // wrong
-            tokenOut: weth,
-            surplusRecipient: REFUND_ADDR
+            tokenOut: weth
         });
 
         PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
@@ -696,8 +692,7 @@ contract VaultSameChainTest is BaseTest {
             data: abi.encodeCall(MockSwapRouter.swap, (address(usdc), paidAmount, address(weth), swapOut)),
             tokenIn: usdc,
             amountIn: paidAmount,
-            tokenOut: weth,
-            surplusRecipient: RECIPIENT
+            tokenOut: weth
         });
 
         PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);

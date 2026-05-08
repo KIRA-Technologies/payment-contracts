@@ -9,7 +9,7 @@ import {TokenAmount} from "../../src/libraries/TokenUtils.sol";
 import {PriceData} from "../../src/interfaces/IKiraPayPricer.sol";
 
 import {BaseTest} from "../base/BaseTest.t.sol";
-import {MockPaymentHandler, MockSwapRouter} from "../base/MockContracts.sol";
+import {MockPaymentHandler} from "../base/MockContracts.sol";
 
 /// @notice Integration tests for same-chain invoice payment flows.
 contract InvoiceSameChainTest is BaseTest {
@@ -211,8 +211,7 @@ contract InvoiceSameChainTest is BaseTest {
             data: swapData,
             tokenIn: IERC20(address(0)), // native ETH — triggers the {value: amountIn} branch
             amountIn: amountIn,
-            tokenOut: usdc,
-            surplusRecipient: REFUND_ADDR
+            tokenOut: usdc
         });
 
         PriceData memory ethPrice = _makePriceData(address(0), ETH_PRICE);
@@ -234,10 +233,9 @@ contract InvoiceSameChainTest is BaseTest {
             )
         );
 
-        // Recipient receives at least toAmount USDC
-        assertGe(usdc.balanceOf(RECIPIENT) - recipientBefore, toAmount);
-        // Surplus (3000 - 2990 = 10 USDC) goes to the refund address
-        assertEq(usdc.balanceOf(REFUND_ADDR) - refundBefore, amountOut - toAmount);
+        // Recipient receives full swap output (toAmount + surplus); refund address gets nothing
+        assertEq(usdc.balanceOf(RECIPIENT) - recipientBefore, amountOut);
+        assertEq(usdc.balanceOf(REFUND_ADDR) - refundBefore, 0);
     }
 
     function test_processInvoice_sameChain_noSwap_withFinalCall() public {
@@ -971,8 +969,9 @@ contract InvoiceSameChainTest is BaseTest {
         );
 
         assertEq(usdc.balanceOf(address(gateway)), balances.gatewayBefore);
-        assertEq(usdc.balanceOf(RECIPIENT), balances.recipientBefore + amounts.toAmount - amounts.expectedFee);
-        assertEq(usdc.balanceOf(REFUND_ADDR), balances.refundBefore + (amounts.amountOut - amounts.toAmount));
+        // Recipient gets full swap output minus fee (surplus no longer diverted to refund address)
+        assertEq(usdc.balanceOf(RECIPIENT), balances.recipientBefore + amounts.amountOut - amounts.expectedFee);
+        assertEq(usdc.balanceOf(REFUND_ADDR), balances.refundBefore);
         assertEq(usdc.balanceOf(address(feeManager)), balances.collectorBefore + amounts.expectedFee);
     }
 

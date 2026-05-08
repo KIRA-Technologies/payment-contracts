@@ -82,7 +82,6 @@ interface IKiraPayGateway {
     error NotOwnerOrGuardian();
     error InsufficientAmount();
     error NotPaidAmount();
-    error SurplusRecipientMismatch();
     error InvalidAttestation();
     error AttestationExpired();
     error UserNotActive();

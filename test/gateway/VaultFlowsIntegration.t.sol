@@ -3,7 +3,6 @@ pragma solidity ^0.8.28;
 
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 
-import {IKiraPayGateway} from "../../src/interfaces/IKiraPayGateway.sol";
 import {
     ReusableVaultParams,
     SwapRoute,
@@ -223,7 +222,6 @@ contract VaultFlowIntegrationTest is IntegrationBaseTest {
         _depositToVault(params, weth, wethIn);
 
         // 2. Source-chain processVaultTransfer: swaps WETH → USDC, bridges USDC to landing.
-        //    surplusRecipient must equal params.toAddress (RECIPIENT) for cross-chain vault swaps.
         _processVaultSwapAndBridge(params, wethIn, usdcBridged, relaySalt);
         assertTrue(gateway.bridgeLandingUsed(landingAddr));
 
@@ -247,8 +245,6 @@ contract VaultFlowIntegrationTest is IntegrationBaseTest {
     ==================================================================== */
 
     /// @dev Source-chain processVaultTransfer with WETH→USDC swap+bridge for Test 3.
-    ///      surplusRecipient is set to RECIPIENT (= params.toAddress) — gateway enforces this
-    ///      for cross-chain vault swap routes.
     function _processVaultSwapAndBridge(
         ReusableVaultParams memory params,
         uint256 wethIn,
@@ -274,8 +270,7 @@ contract VaultFlowIntegrationTest is IntegrationBaseTest {
             data: abi.encodeCall(mockRouter.swap, (address(weth), wethIn, address(usdc), usdcBridged)),
             tokenIn: weth,
             amountIn: wethIn,
-            tokenOut: usdc,
-            surplusRecipient: RECIPIENT
+            tokenOut: usdc
         });
         vm.prank(RELAYER);
         gateway.processVaultTransfer(
@@ -309,8 +304,7 @@ contract VaultFlowIntegrationTest is IntegrationBaseTest {
             data: abi.encodeCall(mockRouter.swap, (address(usdc), usdcBridged, address(weth), wethOut)),
             tokenIn: usdc,
             amountIn: usdcBridged,
-            tokenOut: weth,
-            surplusRecipient: RECIPIENT
+            tokenOut: weth
         });
         vm.prank(RELAYER);
         gateway.claimVaultTransfer(

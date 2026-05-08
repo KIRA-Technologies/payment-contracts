@@ -123,11 +123,8 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
             }
 
             if (params.finalCallData.length > 0) {
-                // Same chain payment, with swap, with final call
-                uint256 surplus = balanceAfter - amountToProcess;
-                if (surplus > 0) {
-                    TokenUtils.transfer(params.route.tokenOut, payable(params.route.surplusRecipient), surplus);
-                }
+                // Same chain payment, with swap, with final call — full balance after fee goes to handler
+                amountToProcess = balanceAfter - feeCollected;
                 finalCallSuccess = _executeFinalCall(
                     params.finalCallData, params.route.tokenOut, amountToProcess, payable(params.recipient)
                 );
@@ -139,10 +136,8 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
                 // Transfer the minimum output amount to the invoice owner (1) or to the Gateway for bridging (2).
                 TokenUtils.transfer(params.route.tokenOut, payable(params.recipient), amountToProcess);
 
-                // Transfer any surplus tokens to the surplus recipient address
-                TokenUtils.transferBalance({
-                    token: params.route.tokenOut, recipient: payable(params.route.surplusRecipient)
-                });
+                // Transfer any surplus tokens to the invoice owner
+                TokenUtils.transferBalance({token: params.route.tokenOut, recipient: payable(params.recipient)});
                 // No final-call executed; set true to indicate no failure occurred.
                 finalCallSuccess = true;
             }

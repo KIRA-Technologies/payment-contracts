@@ -162,20 +162,17 @@ abstract contract IntegrationBaseTest is BaseTest {
     /// @notice Builds a SwapRoute using MockSwapRouter calldata.
     ///         Works identically in all three environments — use this until real
     ///         DEX calldata is added via the overload below.
-    function _makeIntegrationSwapRoute(
-        IERC20 tokenIn,
-        uint256 amountIn,
-        IERC20 tokenOut,
-        uint256 amountOut,
-        address surplusRecipient
-    ) internal view returns (SwapRoute memory) {
+    function _makeIntegrationSwapRoute(IERC20 tokenIn, uint256 amountIn, IERC20 tokenOut, uint256 amountOut)
+        internal
+        view
+        returns (SwapRoute memory)
+    {
         return SwapRoute({
             router: address(mockRouter),
             data: abi.encodeCall(MockSwapRouter.swap, (address(tokenIn), amountIn, address(tokenOut), amountOut)),
             tokenIn: tokenIn,
             amountIn: amountIn,
-            tokenOut: tokenOut,
-            surplusRecipient: surplusRecipient
+            tokenOut: tokenOut
         });
     }
 
@@ -188,16 +185,10 @@ abstract contract IntegrationBaseTest is BaseTest {
         uint256 amountIn,
         IERC20 tokenOut,
         uint256 minAmountOut,
-        address surplusRecipient,
         bytes memory swapData
     ) internal view returns (SwapRoute memory) {
         return SwapRoute({
-            router: swapRouterAddr,
-            data: swapData,
-            tokenIn: tokenIn,
-            amountIn: amountIn,
-            tokenOut: tokenOut,
-            surplusRecipient: surplusRecipient
+            router: swapRouterAddr, data: swapData, tokenIn: tokenIn, amountIn: amountIn, tokenOut: tokenOut
         });
     }
 

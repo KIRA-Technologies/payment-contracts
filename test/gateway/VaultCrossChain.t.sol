@@ -215,8 +215,7 @@ contract VaultCrossChainTest is BaseTest {
             data: abi.encodeCall(mockRouter.swap, (address(weth), paidAmount, address(usdc), bridgeOut)),
             tokenIn: weth,
             amountIn: paidAmount,
-            tokenOut: usdc,
-            surplusRecipient: RECIPIENT
+            tokenOut: usdc
         });
         PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
         PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
@@ -909,8 +908,7 @@ contract VaultCrossChainTest is BaseTest {
             data: abi.encodeCall(mockRouter.swap, (address(usdc), bridgeAmount, address(weth), wethAmount)),
             tokenIn: usdc,
             amountIn: bridgeAmount,
-            tokenOut: weth,
-            surplusRecipient: RECIPIENT
+            tokenOut: weth
         });
         PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
         PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);

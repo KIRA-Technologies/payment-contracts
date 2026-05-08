@@ -567,25 +567,16 @@ abstract contract BaseTest is Test {
     {
         bytes memory data =
             abi.encodeCall(MockSwapRouter.swap, (address(tokenIn), amountIn, address(tokenOut), amountOut));
-        return SwapRoute({
-            router: address(mockRouter),
-            data: data,
-            tokenIn: tokenIn,
-            amountIn: amountIn,
-            tokenOut: tokenOut,
-            surplusRecipient: REFUND_ADDR
-        });
+        return
+            SwapRoute({
+                router: address(mockRouter), data: data, tokenIn: tokenIn, amountIn: amountIn, tokenOut: tokenOut
+            });
     }
 
     /// @notice Empty swap route (no swap).
     function _noSwapRoute() internal pure returns (SwapRoute memory) {
         return SwapRoute({
-            router: address(0),
-            data: "",
-            tokenIn: IERC20(address(0)),
-            amountIn: 0,
-            tokenOut: IERC20(address(0)),
-            surplusRecipient: address(0)
+            router: address(0), data: "", tokenIn: IERC20(address(0)), amountIn: 0, tokenOut: IERC20(address(0))
         });
     }
 
