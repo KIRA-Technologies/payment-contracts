@@ -3,7 +3,7 @@ pragma solidity ^0.8.28;
 
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 
-import {IKiraPayGateway, InvoiceState} from "../../src/interfaces/IKiraPayGateway.sol";
+import {IKiraPayGateway, InvoiceState, PaymentLifecycleStage} from "../../src/interfaces/IKiraPayGateway.sol";
 import {Invoice, SwapRoute, ClaimInvoiceParams} from "../../src/libraries/KiraPayTypes.sol";
 import {TokenAmount} from "../../src/libraries/TokenUtils.sol";
 import {PriceData} from "../../src/interfaces/IKiraPayPricer.sol";
@@ -73,11 +73,11 @@ contract InvoiceSameChainTest is BaseTest {
         bytes32 invoiceHash = keccak256(abi.encode(invoice));
         _depositToInvoice(invoice, usdc, toAmount);
 
-        address vaultAddr = invoiceFactory.getInvoiceAddress(invoice);
-
         vm.prank(RELAYER);
-        vm.expectEmit(true, true, false, true);
-        emit IKiraPayGateway.InvoiceProcessed(invoiceHash, vaultAddr, InvoiceState.COMPLETE, true);
+        vm.expectEmit(true, true, true, true);
+        emit IKiraPayGateway.InvoiceLifecycleUpdated(
+            invoiceHash, PaymentLifecycleStage.PROCESSED_SAME_CHAIN, USER_ID, true
+        );
         gateway.processInvoice(
             invoice, _defaultProcessInvoiceParams(usdc, _invoiceAttestation(invoice, block.timestamp + 365 days))
         );
@@ -502,8 +502,8 @@ contract InvoiceSameChainTest is BaseTest {
         uint256 recipientBefore = usdc.balanceOf(RECIPIENT);
 
         vm.prank(RELAYER);
-        vm.expectEmit(true, true, false, false);
-        emit IKiraPayGateway.InvoiceFastFinished(invoiceHash, RELAYER, false);
+        vm.expectEmit(true, true, true, false);
+        emit IKiraPayGateway.InvoiceLifecycleUpdated(invoiceHash, PaymentLifecycleStage.FAST_FINISHED, USER_ID, false);
         gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
 
         // Recipient received payment from relayer
@@ -584,8 +584,8 @@ contract InvoiceSameChainTest is BaseTest {
         uint256 recipientBefore = usdc.balanceOf(RECIPIENT);
 
         vm.prank(RELAYER);
-        vm.expectEmit(true, true, false, false);
-        emit IKiraPayGateway.InvoiceClaimed(invoiceHash, RELAYER, false);
+        vm.expectEmit(true, true, true, false);
+        emit IKiraPayGateway.InvoiceLifecycleUpdated(invoiceHash, PaymentLifecycleStage.CLAIMED, USER_ID, false);
         gateway.claimInvoice(
             invoice,
             ClaimInvoiceParams({

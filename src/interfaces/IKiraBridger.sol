@@ -17,11 +17,13 @@ import {TokenAmount} from "../libraries/TokenUtils.sol";
 interface IKiraBridger {
     /* ================ Events ================ */
 
-    event BridgeInitiated(
+    event BridgeTransferInitiated(
+        bytes32 indexed flowId,
+        uint256 indexed fromChainId,
+        uint256 indexed toChainId,
         address fromAddress,
         address fromToken,
         uint256 fromAmount,
-        uint256 toChainId,
         address toAddress,
         address toToken,
         uint256 toAmount,
@@ -66,6 +68,7 @@ interface IKiraBridger {
         address bridgeTokenIn,
         uint256 inAmount,
         address refundAddress,
+        bytes32 flowId,
         bytes calldata extraData
     ) external payable;
 }

@@ -3,7 +3,7 @@ pragma solidity ^0.8.28;
 
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 
-import {IKiraPayGateway} from "../../src/interfaces/IKiraPayGateway.sol";
+import {IKiraPayGateway, PaymentLifecycleStage} from "../../src/interfaces/IKiraPayGateway.sol";
 import {ReusableVaultParams, SwapRoute, ProcessVaultTransferParams} from "../../src/libraries/KiraPayTypes.sol";
 import {TokenAmount} from "../../src/libraries/TokenUtils.sol";
 import {PriceData} from "../../src/interfaces/IKiraPayPricer.sol";
@@ -25,7 +25,9 @@ contract VaultSameChainTest is BaseTest {
 
         vm.prank(RELAYER);
         vm.expectEmit(false, false, false, false);
-        emit IKiraPayGateway.VaultTransferProcessed(address(0), address(0), bytes32(0));
+        emit IKiraPayGateway.VaultLifecycleUpdated(
+            bytes32(0), PaymentLifecycleStage.PROCESSED_SAME_CHAIN, bytes32(0), USER_ID, false
+        );
         gateway.processVaultTransfer(
             params,
             ProcessVaultTransferParams({
@@ -608,8 +610,9 @@ contract VaultSameChainTest is BaseTest {
         IERC20[] memory tokens = new IERC20[](1);
         tokens[0] = usdc;
 
-        vm.expectEmit(true, true, false, false);
-        emit IKiraPayGateway.VaultRefunded(vaultAddr, REFUND_ADDR);
+        bytes32 vaultId = bytes32(uint256(uint160(vaultAddr)));
+        vm.expectEmit(true, true, true, false);
+        emit IKiraPayGateway.VaultLifecycleUpdated(vaultId, PaymentLifecycleStage.REFUNDED, bytes32(0), USER_ID, false);
         gateway.refundVault(params, tokens);
     }
 

@@ -47,6 +47,7 @@ library KiraGatewayLib {
     /// @dev `bridgeAmountIn` is the exact source-side amount to send into the bridge, computed off-chain via the bridge API
     ///      so that exactly `bridgeTokenOut.amount` arrives at the destination.
     struct ProcessInvoiceCrossChainParams {
+        bytes32 flowId;
         address invoiceVaultAddr;
         IERC20 paymentToken;
         TokenAmount bridgeTokenOut;
@@ -60,6 +61,7 @@ library KiraGatewayLib {
 
     /// @notice Cross-chain reusable-vault processing inputs.
     struct ProcessVaultTransferCrossChainParams {
+        bytes32 flowId;
         IERC20 paymentToken;
         TokenAmount bridgeTokenOut;
         address landingAddr;
@@ -194,6 +196,7 @@ library KiraGatewayLib {
         // Bridge the funds to the destination chain.
         _bridgeOut(
             cfg,
+            params.flowId,
             invoice.toChainId,
             params.invoiceVaultAddr,
             params.bridgeTokenOut,
@@ -385,6 +388,7 @@ library KiraGatewayLib {
         // Bridge the funds to the destination chain.
         _bridgeOut(
             cfg,
+            processParams.flowId,
             params.toChainId,
             processParams.landingAddr,
             processParams.bridgeTokenOut,
@@ -642,6 +646,7 @@ library KiraGatewayLib {
     /// @notice Bridges `bridgedAmount` of `bridgeToken` to `toAddress` on `toChainId`.
     function _bridgeOut(
         GatewayConfig memory cfg,
+        bytes32 flowId,
         uint256 toChainId,
         address toAddress,
         TokenAmount calldata bridgeTokenOut,
@@ -653,7 +658,14 @@ library KiraGatewayLib {
         TokenUtils.transfer(bridgeToken, payable(address(cfg.kiraBridger)), bridgedAmount);
         cfg.kiraBridger
             .sendToChain(
-                toChainId, toAddress, bridgeTokenOut, address(bridgeToken), bridgedAmount, refundAddress, extraData
+                toChainId,
+                toAddress,
+                bridgeTokenOut,
+                address(bridgeToken),
+                bridgedAmount,
+                refundAddress,
+                flowId,
+                extraData
             );
     }
 }

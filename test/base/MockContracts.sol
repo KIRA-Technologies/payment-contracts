@@ -104,6 +104,7 @@ contract MockBridgeAdapter is IKiraBridger {
         address inToken,
         uint256 inAmt,
         address,
+        bytes32,
         bytes calldata
     ) external payable {
         // Drain ERC20 or ETH from caller (already held by KiraBridger before delegation)

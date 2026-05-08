@@ -259,6 +259,7 @@ contract InvoiceAcrossIntegrationTest is IntegrationBaseTest {
             address(usdc),
             1,
             address(0),
+            bytes32(0),
             ""
         );
     }
@@ -274,6 +275,7 @@ contract InvoiceAcrossIntegrationTest is IntegrationBaseTest {
             address(usdc),
             0,
             address(0),
+            bytes32(0),
             ""
         );
     }
@@ -290,6 +292,7 @@ contract InvoiceAcrossIntegrationTest is IntegrationBaseTest {
             address(usdc),
             1,
             address(0),
+            bytes32(0),
             ""
         );
     }
@@ -305,6 +308,7 @@ contract InvoiceAcrossIntegrationTest is IntegrationBaseTest {
             address(usdc),
             1,
             address(0),
+            bytes32(0),
             ""
         );
     }
@@ -320,6 +324,7 @@ contract InvoiceAcrossIntegrationTest is IntegrationBaseTest {
             address(weth),
             1,
             address(0),
+            bytes32(0),
             ""
         );
     }
@@ -341,6 +346,7 @@ contract InvoiceAcrossIntegrationTest is IntegrationBaseTest {
             address(0),
             1,
             address(0),
+            bytes32(0),
             extraData
         );
     }

@@ -3,7 +3,7 @@ pragma solidity ^0.8.28;
 
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 
-import {IKiraPayGateway} from "../../src/interfaces/IKiraPayGateway.sol";
+import {IKiraPayGateway, PaymentLifecycleStage} from "../../src/interfaces/IKiraPayGateway.sol";
 import {
     ReusableVaultParams,
     SwapRoute,
@@ -68,7 +68,13 @@ contract VaultCrossChainTest is BaseTest {
 
         vm.prank(RELAYER);
         vm.expectEmit(true, true, true, false);
-        emit IKiraPayGateway.VaultTransferProcessed(vaultAddr, landingAddr, bytes32(uint256(2)));
+        emit IKiraPayGateway.VaultLifecycleUpdated(
+            bytes32(uint256(uint160(vaultAddr))),
+            PaymentLifecycleStage.PROCESSED_CROSS_CHAIN,
+            bytes32(uint256(uint160(landingAddr))),
+            USER_ID,
+            false
+        );
         gateway.processVaultTransfer(
             params,
             ProcessVaultTransferParams({
@@ -504,8 +510,14 @@ contract VaultCrossChainTest is BaseTest {
         PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
 
         vm.prank(RELAYER);
-        vm.expectEmit(true, true, false, false);
-        emit IKiraPayGateway.VaultTransferFastFinished(landingAddr, RELAYER, false);
+        vm.expectEmit(true, true, true, false);
+        emit IKiraPayGateway.VaultLifecycleUpdated(
+            bytes32(uint256(uint160(vaultAddr))),
+            PaymentLifecycleStage.FAST_FINISHED,
+            bytes32(uint256(uint160(landingAddr))),
+            USER_ID,
+            false
+        );
         gateway.fastFinishVaultTransfer(
             landing,
             params,
@@ -533,6 +545,30 @@ contract VaultCrossChainTest is BaseTest {
             params,
             FastFinishVaultTransferParams({
                 amountToDeliver: 100e6,
+                bridgeTokenOutPrice: usdcPrice,
+                toTokenPrice: usdcPrice,
+                attestation: _vaultAttestation(params, block.timestamp + 365 days)
+            })
+        );
+    }
+
+    function test_fastFinishVaultTransfer_landingVaultMismatch_reverts() public {
+        // landing.vaultAddr does not match the vault derived from vaultParams → LandingVaultMismatch
+        uint256 bridgeAmount = 100e6;
+        ReusableVaultParams memory params = _makeVaultParams(usdc);
+        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+
+        // Point landing at an unrelated address instead of the vault for params.
+        BridgeLandingParams memory landing =
+            _makeLandingParams(makeAddr("wrongVault"), bytes32(uint256(99)), usdc, bridgeAmount);
+
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.LandingVaultMismatch.selector);
+        gateway.fastFinishVaultTransfer(
+            landing,
+            params,
+            FastFinishVaultTransferParams({
+                amountToDeliver: bridgeAmount,
                 bridgeTokenOutPrice: usdcPrice,
                 toTokenPrice: usdcPrice,
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
@@ -783,8 +819,14 @@ contract VaultCrossChainTest is BaseTest {
         PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
 
         vm.prank(RELAYER);
-        vm.expectEmit(true, true, false, false);
-        emit IKiraPayGateway.VaultTransferClaimed(landingAddr, RELAYER, false);
+        vm.expectEmit(true, true, true, false);
+        emit IKiraPayGateway.VaultLifecycleUpdated(
+            bytes32(uint256(uint160(vaultAddr))),
+            PaymentLifecycleStage.CLAIMED,
+            bytes32(uint256(uint160(landingAddr))),
+            USER_ID,
+            false
+        );
         gateway.claimVaultTransfer(
             landing,
             params,
@@ -1070,6 +1112,29 @@ contract VaultCrossChainTest is BaseTest {
 
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.WrongChain.selector);
+        gateway.claimVaultTransfer(
+            landing,
+            params,
+            ClaimVaultTransferParams({
+                bridgeTokenOutPrice: usdcPrice,
+                toTokenPrice: usdcPrice,
+                swapRoute: _noSwapRoute(),
+                attestation: _vaultAttestation(params, block.timestamp + 365 days)
+            })
+        );
+    }
+
+    function test_claimVaultTransfer_landingVaultMismatch_reverts() public {
+        // landing.vaultAddr does not match the vault derived from vaultParams → LandingVaultMismatch
+        ReusableVaultParams memory params = _makeVaultParams(usdc);
+        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+
+        // Point landing at an unrelated address instead of the vault for params.
+        BridgeLandingParams memory landing =
+            _makeLandingParams(makeAddr("wrongVault"), bytes32(uint256(100)), usdc, 100e6);
+
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.LandingVaultMismatch.selector);
         gateway.claimVaultTransfer(
             landing,
             params,

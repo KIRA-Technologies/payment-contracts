@@ -3,7 +3,7 @@ pragma solidity ^0.8.28;
 
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 
-import {IKiraPayGateway, InvoiceState} from "../../src/interfaces/IKiraPayGateway.sol";
+import {IKiraPayGateway, InvoiceState, PaymentLifecycleStage} from "../../src/interfaces/IKiraPayGateway.sol";
 import {Invoice, SwapRoute, ClaimInvoiceParams} from "../../src/libraries/KiraPayTypes.sol";
 import {TokenAmount} from "../../src/libraries/TokenUtils.sol";
 import {PriceData} from "../../src/interfaces/IKiraPayPricer.sol";
@@ -48,13 +48,13 @@ contract InvoiceCrossChainTest is BaseTest {
         uint256 bridgeAmount = 100e6;
         Invoice memory invoice = _makeCrossChainInvoice(usdc, 100e6);
         bytes32 invoiceHash = keccak256(abi.encode(invoice));
-        address vaultAddr = invoiceFactory.getInvoiceAddress(invoice);
-
         _depositToInvoice(invoice, bridgeToken, bridgeAmount);
 
         vm.prank(RELAYER);
-        vm.expectEmit(true, true, false, true);
-        emit IKiraPayGateway.InvoiceProcessed(invoiceHash, vaultAddr, InvoiceState.PROCESSING, false);
+        vm.expectEmit(true, true, true, true);
+        emit IKiraPayGateway.InvoiceLifecycleUpdated(
+            invoiceHash, PaymentLifecycleStage.PROCESSED_CROSS_CHAIN, USER_ID, false
+        );
         gateway.processInvoice(
             invoice,
             _processInvoiceParams(

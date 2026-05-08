@@ -28,6 +28,17 @@ enum InvoiceState {
     COMPLETE
 }
 
+/// @notice Canonical payment lifecycle stage emitted by InvoiceLifecycleUpdated and VaultLifecycleUpdated.
+/// @dev PROCESSED_SAME_CHAIN and PROCESSED_CROSS_CHAIN distinguish whether the source-chain settlement
+///      completed immediately or initiated a bridge transfer that must be claimed on the destination chain.
+enum PaymentLifecycleStage {
+    PROCESSED_SAME_CHAIN,
+    PROCESSED_CROSS_CHAIN,
+    FAST_FINISHED,
+    CLAIMED,
+    REFUNDED
+}
+
 /**
  * @author KIRA Technologies Limited
  * @notice Central orchestrator for Kira invoice and reusable vault payment flows.
@@ -77,27 +88,44 @@ interface IKiraPayGateway {
     error UserNotActive();
     error ZeroAttestationSigner();
     error ZeroUserRegistry();
+    error LandingVaultMismatch();
 
     /* ================ Events ================ */
 
-    /// @dev Event flag semantics:
-    ///      - `finalCallSuccess = false`: a final call was attempted and failed, so funds were refunded to `recipientAddress`.
-    ///      - `finalCallSuccess = true`: settlement completed without a revert. This can mean either:
-    ///          (a) no final call was requested (`finalCallData` was empty), or
+    /// @dev finalCallSuccess semantics (applies to both lifecycle events):
+    ///      - false: a final call was attempted and failed; funds fell back to recipientAddress.
+    ///      - true: settlement completed without a revert. This can mean either:
+    ///          (a) no final call was requested (finalCallData was empty), or
     ///          (b) a final call was executed successfully.
     ///      So `true` does not, by itself, prove that a final call occurred.
+    ///      For REFUNDED stages, finalCallSuccess is always false.
 
-    event InvoiceProcessed(
-        bytes32 indexed invoiceHash, address indexed invoiceVault, InvoiceState newState, bool finalCallSuccess
+    /// @notice Lifecycle event for invoice flows.
+    /// @param invoiceHash EIP-712 hash identifying the invoice; consistent across all stages.
+    /// @param stage       Lifecycle stage. PROCESSED_SAME_CHAIN means same-chain delivery is complete.
+    ///                    PROCESSED_CROSS_CHAIN means a bridge transfer was initiated and must be claimed.
+    /// @param userId      user identifier associated with this invoice flow.
+    /// @param finalCallSuccess See semantics note above.
+    event InvoiceLifecycleUpdated(
+        bytes32 indexed invoiceHash, PaymentLifecycleStage indexed stage, bytes32 indexed userId, bool finalCallSuccess
     );
-    event InvoiceFastFinished(bytes32 indexed invoiceHash, address indexed relayer, bool finalCallSuccess);
-    event InvoiceClaimed(bytes32 indexed invoiceHash, address indexed relayer, bool finalCallSuccess);
-    event InvoiceRefunded(bytes32 indexed invoiceHash, address indexed refundAddress);
 
-    event VaultTransferProcessed(address indexed vaultAddr, address indexed landingAddr, bytes32 indexed relaySalt);
-    event VaultTransferFastFinished(address indexed landingAddr, address indexed relayer, bool finalCallSuccess);
-    event VaultTransferClaimed(address indexed landingAddr, address indexed relayer, bool finalCallSuccess);
-    event VaultRefunded(address indexed vaultAddr, address indexed refundAddress);
+    /// @notice Lifecycle event for reusable-vault flows.
+    /// @param vaultId   bytes32(uint256(uint160(vaultAddr))) — vault-level entity ID; consistent across all stages.
+    /// @param stage     Lifecycle stage. PROCESSED_SAME_CHAIN / PROCESSED_CROSS_CHAIN follow the same semantics
+    ///                  as InvoiceLifecycleUpdated.
+    /// @param subflowId Transfer-level ID: bytes32(uint256(uint160(landingAddr))) for
+    ///                  PROCESSED_SAME_CHAIN / PROCESSED_CROSS_CHAIN / FAST_FINISHED / CLAIMED.
+    ///                  bytes32(0) for REFUNDED (vault-wide operation with no specific transfer).
+    /// @param userId    user identifier associated with this vault flow.
+    /// @param finalCallSuccess See semantics note above.
+    event VaultLifecycleUpdated(
+        bytes32 indexed vaultId,
+        PaymentLifecycleStage indexed stage,
+        bytes32 indexed subflowId,
+        bytes32 userId,
+        bool finalCallSuccess
+    );
 
     event RelayerSet(address indexed relayer, bool allowed);
     event GuardianSet(address indexed oldGuardian, address indexed newGuardian);

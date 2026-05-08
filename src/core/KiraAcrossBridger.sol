@@ -114,6 +114,7 @@ contract KiraAcrossBridger is IKiraBridger {
         address bridgeTokenIn,
         uint256 inAmount,
         address refundAddress,
+        bytes32 flowId,
         bytes calldata extraData
     ) external payable onlyKiraBridger {
         require(toChainId != block.chainid, SameChain());
@@ -128,16 +129,9 @@ contract KiraAcrossBridger is IKiraBridger {
             _depositErc20(toChainId, toAddress, bridgeTokenOut, bridgeTokenIn, inAmount, refundAddress, extra);
         }
 
-        emit BridgeInitiated({
-            fromAddress: msg.sender,
-            fromToken: bridgeTokenIn,
-            fromAmount: inAmount,
-            toChainId: toChainId,
-            toAddress: toAddress,
-            toToken: address(bridgeTokenOut.token),
-            toAmount: bridgeTokenOut.amount,
-            refundAddress: refundAddress
-        });
+        _emitBridgeTransferInitiated(
+            flowId, toChainId, toAddress, bridgeTokenOut, bridgeTokenIn, inAmount, refundAddress
+        );
     }
 
     /// @notice Accept native ETH forwarded by KiraBridger before sendToChain().
@@ -211,5 +205,28 @@ contract KiraAcrossBridger is IKiraBridger {
             message: extra.message
         });
         IERC20(bridgeTokenIn).forceApprove({spender: address(SPOKE_POOL), value: 0});
+    }
+
+    function _emitBridgeTransferInitiated(
+        bytes32 flowId,
+        uint256 toChainId,
+        address toAddress,
+        TokenAmount calldata bridgeTokenOut,
+        address bridgeTokenIn,
+        uint256 inAmount,
+        address refundAddress
+    ) internal {
+        emit BridgeTransferInitiated(
+            flowId,
+            block.chainid,
+            toChainId,
+            msg.sender,
+            bridgeTokenIn,
+            inAmount,
+            toAddress,
+            address(bridgeTokenOut.token),
+            bridgeTokenOut.amount,
+            refundAddress
+        );
     }
 }
