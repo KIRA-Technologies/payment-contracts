@@ -19,6 +19,18 @@ contract KiraReusableVault is IKiraReusableVault {
     /// KiraPayGateway address — the only caller allowed to sweep funds.
     address public gateway;
 
+    /* ================ Constructor ================ */
+
+    /**
+     * @notice Locks the implementation contract so it can never be initialized directly.
+     * @dev EIP-1167 clones copy runtime bytecode only — their storage starts zeroed,
+     *      so clones remain initializable via `initialize()`. Setting `gateway = address(this)`
+     *      makes the `gateway == address(0)` guard in `initialize()` always fail here.
+     */
+    constructor() {
+        gateway = address(this);
+    }
+
     /* ================ Initializer ================ */
 
     /**

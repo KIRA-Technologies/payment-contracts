@@ -35,7 +35,6 @@ interface IKiraBridger {
     error ZeroGateway();
     error NotGateway();
     error AdapterNotSet();
-    error ZeroAdapter();
 
     /**
      * @notice Returns the source-side token that must be sent into the bridge for the given

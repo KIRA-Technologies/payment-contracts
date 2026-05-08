@@ -40,10 +40,8 @@ interface IKiraSwapExecutor {
     error RouterNotApproved();
     error ZeroHandler();
     error HandlerNotApproved();
-    error ZeroAmountIn();
     error SwapFailed();
     error InsufficientOutput();
-    error InsufficientBalance();
 
     /* ================ Events ================ */
 

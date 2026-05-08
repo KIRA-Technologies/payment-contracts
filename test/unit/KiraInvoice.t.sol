@@ -3,6 +3,7 @@ pragma solidity ^0.8.28;
 
 import {Test} from "forge-std/Test.sol";
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
+import {Clones} from "openzeppelin-contracts/contracts/proxy/Clones.sol";
 
 import {KiraInvoice} from "../../src/core/KiraInvoice.sol";
 import {IKiraInvoice} from "../../src/interfaces/IKiraInvoice.sol";
@@ -47,7 +48,8 @@ contract KiraInvoiceTest is Test {
         });
         testHash = keccak256(abi.encode(testInvoice));
 
-        vault = new KiraInvoice();
+        // Clone the locked implementation so the clone starts with zeroed storage.
+        vault = KiraInvoice(payable(Clones.clone(address(invoiceImpl))));
         vault.initialize(testHash, gateway);
     }
 
@@ -63,14 +65,19 @@ contract KiraInvoiceTest is Test {
         vault.initialize(testHash, gateway);
     }
 
+    function test_initialize_implementation_locked() public {
+        vm.expectRevert(IKiraInvoice.AlreadyInitialized.selector);
+        invoiceImpl.initialize(testHash, gateway);
+    }
+
     function test_initialize_zeroGateway_reverts() public {
-        KiraInvoice fresh = new KiraInvoice();
+        KiraInvoice fresh = KiraInvoice(payable(Clones.clone(address(invoiceImpl))));
         vm.expectRevert(IKiraInvoice.ZeroGateway.selector);
         fresh.initialize(testHash, address(0));
     }
 
     function test_initialize_zeroInvoiceHash_reverts() public {
-        KiraInvoice fresh = new KiraInvoice();
+        KiraInvoice fresh = KiraInvoice(payable(Clones.clone(address(invoiceImpl))));
         vm.expectRevert(IKiraInvoice.ZeroInvoiceHash.selector);
         fresh.initialize(bytes32(0), gateway);
     }

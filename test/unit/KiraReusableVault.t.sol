@@ -4,6 +4,7 @@ pragma solidity ^0.8.28;
 import {Test} from "forge-std/Test.sol";
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 import {IERC20Errors} from "openzeppelin-contracts/contracts/interfaces/draft-IERC6093.sol";
+import {Clones} from "openzeppelin-contracts/contracts/proxy/Clones.sol";
 
 import {KiraReusableVault} from "../../src/core/KiraReusableVault.sol";
 import {IKiraReusableVault} from "../../src/interfaces/IKiraReusableVault.sol";
@@ -15,6 +16,7 @@ import {MockERC20} from "../base/MockContracts.sol";
 contract KiraReusableVaultTest is Test {
     /* ================ State ================ */
 
+    KiraReusableVault internal vaultImpl;
     KiraReusableVault internal vault;
 
     MockERC20 internal token;
@@ -42,7 +44,9 @@ contract KiraReusableVaultTest is Test {
         });
         testHash = keccak256(abi.encode(testParams));
 
-        vault = new KiraReusableVault();
+        // Clone the locked implementation so the clone starts with zeroed storage.
+        vaultImpl = new KiraReusableVault();
+        vault = KiraReusableVault(payable(Clones.clone(address(vaultImpl))));
         vault.initialize(testHash, gateway);
     }
 
@@ -58,14 +62,19 @@ contract KiraReusableVaultTest is Test {
         vault.initialize(testHash, gateway);
     }
 
+    function test_initialize_implementation_locked() public {
+        vm.expectRevert(IKiraReusableVault.AlreadyInitialized.selector);
+        vaultImpl.initialize(testHash, gateway);
+    }
+
     function test_initialize_zeroGateway_reverts() public {
-        KiraReusableVault fresh = new KiraReusableVault();
+        KiraReusableVault fresh = KiraReusableVault(payable(Clones.clone(address(vaultImpl))));
         vm.expectRevert(IKiraReusableVault.ZeroGateway.selector);
         fresh.initialize(testHash, address(0));
     }
 
     function test_initialize_zeroParamHash_reverts() public {
-        KiraReusableVault fresh = new KiraReusableVault();
+        KiraReusableVault fresh = KiraReusableVault(payable(Clones.clone(address(vaultImpl))));
         vm.expectRevert(IKiraReusableVault.ZeroParamHash.selector);
         fresh.initialize(bytes32(0), gateway);
     }
