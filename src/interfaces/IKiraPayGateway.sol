@@ -105,6 +105,7 @@ interface IKiraPayGateway {
     ///                    PROCESSED_CROSS_CHAIN means a bridge transfer was initiated and must be claimed.
     /// @param userId      user identifier associated with this invoice flow.
     /// @param finalCallSuccess See semantics note above.
+    /// @dev Can always derive the invoice address from the invoice hash.
     event InvoiceLifecycleUpdated(
         bytes32 indexed invoiceHash, PaymentLifecycleStage indexed stage, bytes32 indexed userId, bool finalCallSuccess
     );
@@ -316,13 +317,52 @@ interface IKiraPayGateway {
     /* ================ Invoice flow ================ */
 
     /**
-     * @notice SOURCE CHAIN (or same-chain). Sweeps the invoice vault, optionally swaps,
+     * @notice Should only be called on the SOURCE CHAIN (or same-chain). Sweeps the invoice vault, optionally swaps,
      *         then bridges to the destination chain or delivers directly.
-     * - Cross-chain: sets invoiceStates → PROCESSING; delivers to the KiraInvoice vault on the dest chain.
-     * - Same-chain:  sets invoiceStates → COMPLETE; delivers directly to recipient.
      * @param invoice The invoice being processed.
      * @param params    Bundled payment path: token swept from the vault, optional swap and bridge, signed prices, attestation.
      *                  See `ProcessInvoiceParams` natspec for field semantics.
+     * @dev Settlement intent: invoices are amount-targeted. The system prioritizes delivering the
+     *      invoice-stated `toAmount` to the recipient path (or fast-finisher repayment path), and
+     *      protocol fee is then applied according to the active branch rules.
+     * @dev There are three main paths for processing an invoice:
+     *      Main Path 1 — SameChainSettlement (invoice.toChainId == block.chainid):
+     *        - Step 1 (entry/state): processInvoice() settles on the same chain and sets
+     *          invoice state UNSEEN -> COMPLETE.
+     *        - Step 2 (settlement branches):
+     *          a) NoFastFinisher:
+     *             - NoSwap:
+     *               - WithFinalCall: transfer toToken then execute final call.
+     *               - NoFinalCall: direct transfer to recipient.
+     *             - WithSwap:
+     *               - WithFinalCall: swap paymentToken -> toToken, then execute final call.
+     *               - NoFinalCall: swap, then transfer to recipient.
+     *          b) FastFinisherPresent (ie. `fastFinishInvoice` has been called by the relayer before calling `processInvoice`):
+     *             - NoSwap: repay fast-finisher in toToken; final call is skipped.
+     *             - WithSwap: swap into toToken, repay fast-finisher; final call is skipped.
+     *
+     *      Main Path 2 — CrossChainBridgeThenClaim (no fast-finisher):
+     *        - Step 1 (source entry/state): processInvoice() initiates bridging and sets
+     *          invoice state UNSEEN -> PROCESSING.
+     *        - Step 2 (source bridge branches):
+     *          a) NoSwap: bridge paymentToken as bridgeTokenIn.
+     *          b) WithSwap: swap paymentToken -> bridgeTokenIn, then bridge.
+     *        - Step 3 (destination entry): claimInvoice() pulls bridged funds from invoice vault.
+     *        - Step 4 (destination settlement branches):
+     *          a) NoSwap:
+     *             - WithFinalCall: deliver toToken via final call.
+     *             - NoFinalCall: direct transfer to recipient.
+     *          b) WithSwap:
+     *             - WithFinalCall: swap bridged token -> toToken, then execute final call.
+     *             - NoFinalCall: swap, then transfer to recipient.
+     *
+     *      Main Path 3 — CrossChainFastFinishThenRepay:
+     *        - Step 1 (source chain): processInvoice() initiates the cross-chain bridge as in Main Path 2.
+     *        - Step 2 (destination chain pre-settlement): fastFinishInvoice() fronts recipient delivery immediately.
+     *          - WithFinalCall: relayer-funded delivery executes final call.
+     *          - NoFinalCall: relayer-funded direct transfer.
+     *        - Step 3 (destination final settlement): claimInvoice() repays the fast-finisher from bridged funds;
+     *          swap/final-call branches are bypassed in this repayment path.
      */
     function processInvoice(Invoice calldata invoice, ProcessInvoiceParams calldata params) external;
 
@@ -331,12 +371,23 @@ interface IKiraPayGateway {
      *         without waiting for bridge settlement. The relayer is repaid at claimInvoice with the bridged funds.
      * @param invoice      The invoice to fast-finish. Must not be claimed or already fast-finished.
      * @param attestation  Same encoding as `processInvoice` attestation.
+     * @dev Fast-finish is supported for both same-chain and cross-chain invoices, with different expected sequencing:
+     *      - Same-chain fast-finish: `fastFinishInvoice()` should be called before `processInvoice()`;
+     *        repayment occurs in `processInvoice()` from source-side vault funds.
+     *      - Cross-chain fast-finish: `fastFinishInvoice()` -> `processInvoice()` -> `claimInvoice()`;
+     *        repayment occurs in `claimInvoice()` from bridged destination-side funds.
+     * @dev Same-chain fast-finish is usually only economically meaningful when a swap is required or for
+     *      thin/rare tokens where Kira relayer liquidity can provide faster fulfillment.
      */
     function fastFinishInvoice(Invoice calldata invoice, bytes calldata attestation) external;
 
     /**
      * @notice DESTINATION CHAIN. Pulls bridged funds from the invoice vault, then
      *         repays the fast-finisher (if any) or swaps and delivers to the recipient.
+     * @dev Claim settlement cases:
+     *      - FastFinisherPresent: repay fast-finisher in bridged token; swap/final-call are skipped; no protocol fee is collected.
+     *      - NoFastFinisher + WithSwap: swap bridged token -> toToken, then settle with final-call/no-final-call per invoice data.
+     *      - NoFastFinisher + NoSwap: direct toToken settlement with final-call/no-final-call per invoice data.
      * @param invoice              The invoice being claimed.
      * @param claimParams          Bundled claim inputs:
      *                             bridgeTokenOut, bridgeTokenOutPrice, toTokenPrice, swapRoute, and attestation.
@@ -345,11 +396,15 @@ interface IKiraPayGateway {
 
     /**
      * @notice Refunds all listed tokens from an expired invoice vault to invoice.refundAddress.
-     * @dev The function does not check the source chain id, so it can be called on any chain. However,
-     *      there is no interest in calling this function on a chain other than the source chain or the destination chain.
-     * @dev NOT gated by whenNotPaused — refunds must remain callable even when the gateway is paused.
-     *      If processInvoice has already set the state to PROCESSING, the bridge is in-flight;
-     *      use the bridge's native refund mechanism instead.
+     * @dev Callable only after invoice expiry (`isInvoiceExpired(invoice) == true`).
+     * @dev Chain/state cases:
+     *      - Source chain of cross-chain invoices (`invoice.toChainId != block.chainid`):
+     *        allowed when state is UNSEEN or PROCESSING; blocked only once COMPLETE.
+     *      - Destination chain or same-chain invoices (`invoice.toChainId == block.chainid`):
+     *        allowed only when state is UNSEEN, and only if no fast-finisher is recorded.
+     * @dev NOT gated by whenNotPaused — refunds remain callable while paused.
+     * @dev Cross-chain bridge failures may return funds to the invoice vault (bridge refund address is the vault),
+     *      so PROCESSING-state refunds on source chain can recover those returned funds to `invoice.refundAddress`.
      * @param invoice  The invoice to refund.
      * @param token    Token to sweep back to refundAddress (include address(0) for ETH).
      */
@@ -361,8 +416,50 @@ interface IKiraPayGateway {
      * @notice SOURCE CHAIN. Sweeps the reusable vault, optionally swaps,
      *         then bridges to the destination chain or delivers directly.
      *         Reverts if the vault has expired (isVaultExpired returns true).
-     * @dev The bridge recipient (landing address) is deterministic from BridgeLandingParams,
-     *      so the relayer can compute it off-chain before calling.
+     * @dev Landing address = deterministic address of a minimal per-transfer vault (bridge landing clone)
+     *      that temporarily holds bridged funds, preserving a non-custodial and safer settlement flow.
+     * @dev There are three main paths for processing a vault transfer:
+     *      Main Path 1 — VaultSameChainSettlement (vaultParams.toChainId == block.chainid):
+     *        - Step 1 (entry/state): processVaultTransfer() settles on the same chain and marks
+     *          the deterministic landing as claimed.
+     *        - Step 2 (settlement branches):
+     *          a) NoFastFinisher:
+     *             - NoSwap:
+     *               - WithFinalCall: deliver toToken via final call.
+     *               - NoFinalCall: direct transfer to recipient.
+     *             - WithSwap:
+     *               - WithFinalCall: swap paymentToken -> toToken, then execute final call.
+     *               - NoFinalCall: swap, then transfer to recipient.
+     *          b) FastFinisherPresent (ie. `fastFinishVaultTransfer` has been called for this landing):
+     *             - NoSwap: repay fast-finisher in toToken; final call is skipped in this repayment step.
+     *             - WithSwap: swap into toToken, repay fast-finisher; final call is skipped in this repayment step.
+     *
+     *      Main Path 2 — VaultCrossChainBridgeThenClaim (no fast-finisher):
+     *        - Step 1 (source entry/state): processVaultTransfer() initiates bridging and marks
+     *          the deterministic landing as used.
+     *        - Step 2 (source bridge branches):
+     *          a) NoSwap: bridge paymentToken as bridgeTokenIn.
+     *          b) WithSwap: swap paymentToken -> bridgeTokenIn, then bridge.
+     *        - Step 3 (destination entry): claimVaultTransfer() deploys/reuses the landing clone and pulls bridged funds.
+     *        - Step 4 (destination settlement branches):
+     *          a) NoSwap:
+     *             - WithFinalCall: deliver toToken via final call.
+     *             - NoFinalCall: direct transfer to recipient.
+     *          b) WithSwap:
+     *             - WithFinalCall: swap bridged token -> toToken, then execute final call.
+     *             - NoFinalCall: swap, then transfer to recipient.
+     *
+     *      Main Path 3 — VaultCrossChainFastFinishThenRepay:
+     *        - Step 1 (source): processVaultTransfer() initiates the cross-chain bridge as in Main Path 2.
+     *        - Step 2 (destination pre-settlement): fastFinishVaultTransfer() fronts recipient delivery immediately.
+     *          - WithFinalCall: relayer-funded delivery executes final call.
+     *          - NoFinalCall: relayer-funded direct transfer.
+     *        - Step 3 (destination final settlement): claimVaultTransfer() repays the fast-finisher from bridged funds;
+     *          swap/final-call branches are bypassed in this repayment path.
+     *
+     * @dev Settlement intent: reusable-vault transfers are balance/paid-amount driven. Whatever
+     *      amount is actually swept from the vault for this call is consumed by the selected path
+     *      (deliver/swap/bridge), and the resulting value is paid to the vault recipient path.
      * @param vaultParams        Reusable vault params identifying the vault.
      * @param processParams      Bundled transfer path inputs: swept token/amount, swap, bridge, and attestation.
      *                           See `ProcessVaultTransferParams` natspec for field semantics.
@@ -375,6 +472,13 @@ interface IKiraPayGateway {
     /**
      * @notice DESTINATION CHAIN. Relayer fronts amountToDeliver of params.toToken immediately, without waiting for bridge settlement.
      *         The relayer is repaid at claimVaultTransfer with the bridged funds.
+     * @dev Fast-finish is supported for both same-chain and cross-chain vault transfers, with different expected sequencing:
+     *      - Same-chain fast-finish: `fastFinishVaultTransfer()` should be called before `processVaultTransfer()`;
+     *        repayment occurs in `processVaultTransfer()` from source-side vault funds.
+     *      - Cross-chain fast-finish: `fastFinishVaultTransfer()` -> `processVaultTransfer()` -> `claimVaultTransfer()`;
+     *        repayment occurs in `claimVaultTransfer()` from bridged destination-side funds.
+     * @dev Same-chain fast-finish is usually only economically meaningful when a swap is required or for
+     *      thin/rare tokens where Kira relayer liquidity can provide faster fulfillment.
      * @param landing              Identifies the specific transfer.
      * @param vaultParams          Vault params that define the delivery target.
      * @param fastFinishVaultTransferParams Bundled fast-finish inputs:
@@ -389,6 +493,10 @@ interface IKiraPayGateway {
     /**
      * @notice DESTINATION CHAIN. Deploys (or reuses) the bridge landing, pulls the
      *         bridged funds, then repays the fast-finisher or swaps and delivers.
+     * @dev Claim settlement cases:
+     *      - FastFinisherPresent: repay fast-finisher from bridged funds; swap/final-call branches are skipped; no protocol fee is collected.
+     *      - NoFastFinisher + WithSwap: swap bridged token -> toToken, then settle with final-call/no-final-call per vault params.
+     *      - NoFastFinisher + NoSwap: direct toToken settlement with final-call/no-final-call per vault params.
      * @param landing              Identifies the specific transfer.
      * @param vaultParams          Vault params that define the delivery target.
      * @param claimParams          Bundled claim path inputs: prices, optional swap route, and attestation.
@@ -401,6 +509,9 @@ interface IKiraPayGateway {
 
     /**
      * @notice ANY CHAIN. Refunds all listed tokens from an expired vault to params.refundAddress.
+     * @dev Mechanism:
+     *      - Requires vault expiry (`isVaultExpired(params) == true`) and valid vault params.
+     *      - For each token in `tokens`, sweeps the vault's full balance (`amount = 0`) to `params.refundAddress`.
      * @dev NOT gated by whenNotPaused — refunds must remain callable even when the gateway is paused.
      *      Reverts with VaultNotExpired if isVaultExpired returns false.
      * @param params  The vault params.

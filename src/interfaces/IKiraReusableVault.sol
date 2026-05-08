@@ -12,7 +12,11 @@ import {ReusableVaultParams} from "../libraries/KiraPayTypes.sol";
  *
  * @dev One vault per ReusableVaultParams set. The vault address is deterministic
  *      from the params struct — payers can derive the deposit address off-chain.
- *      Unlike KiraInvoice, this vault is reusable: multiple transfers can be swept over its lifetime.
+ *      This vault is reusable: multiple transfers can be swept over its lifetime.
+ *      The vault has no terminal state — it never self-destructs or marks itself exhausted.
+ *      Payers may top it up between sweeps and the gateway may sweep partial amounts via the
+ *      `amount` parameter. The vault expires only via `ReusableVaultParams.expiresAt`, after which
+ *      the gateway refuses new transfers and anyone may call `refundVault` to return funds.
  */
 interface IKiraReusableVault {
     /* ================ Errors ================ */

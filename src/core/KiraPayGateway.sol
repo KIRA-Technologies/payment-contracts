@@ -289,7 +289,7 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
             // Set the invoice as complete.
             invoiceStates[invoiceHash] = InvoiceState.COMPLETE;
 
-            // Process the invoice on the same chain.
+            // Prepare the parameters for `processInvoiceSameChain`.
             KiraGatewayLib.ProcessInvoiceSameChainParams memory sameChainParams =
                 KiraGatewayLib.ProcessInvoiceSameChainParams({
                     paymentToken: params.paymentToken,
@@ -299,6 +299,8 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
                     swapRoute: params.swapRoute,
                     availableAmount: availableAmount
                 });
+
+            // Process the invoice on the same chain.
             (paymentTokenConsumed, finalCallSuccess) = cfg.processInvoiceSameChain(invoice, sameChainParams);
         } else {
             //------ CROSS-CHAIN PAYMENT ------//
@@ -306,7 +308,7 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
             // Set the invoice as processing.
             invoiceStates[invoiceHash] = InvoiceState.PROCESSING;
 
-            // Process the invoice to bridge the tokens to the destination chain.
+            // Prepare the parameters for `processInvoiceCrossChain`.
             KiraGatewayLib.ProcessInvoiceCrossChainParams memory crossChainParams =
                 KiraGatewayLib.ProcessInvoiceCrossChainParams({
                     flowId: invoiceHash,
@@ -322,6 +324,8 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
                     bridgeExtraData: params.bridgeExtraData,
                     availableAmount: availableAmount
                 });
+
+            // Process the invoice to bridge the tokens to the destination chain.
             (paymentTokenConsumed, finalCallSuccess) = cfg.processInvoiceCrossChain(invoice, crossChainParams);
         }
 
@@ -389,8 +393,7 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
             _createAndSweepInvoice(invoice, claimParams.bridgeTokenOut.token, payable(address(this)));
         require(availableAmount > 0, NothingToClaim());
 
-        KiraGatewayLib.GatewayConfig memory cfg = _gatewayCfg();
-
+        // Prepare the parameters for `claimInvoiceBridged`.
         KiraGatewayLib.ClaimInvoiceBridgedParams memory bridgedClaimParams = KiraGatewayLib.ClaimInvoiceBridgedParams({
             bridgeTokenOut: TokenAmount({
                 token: claimParams.bridgeTokenOut.token, amount: claimParams.bridgeTokenOut.amount
@@ -400,13 +403,14 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         });
 
         // Claim the invoice
-        (uint256 paymentTokenConsumed, bool finalCallSuccess) = cfg.claimInvoiceBridged(
-            invoice,
-            bridgedClaimParams,
-            claimParams.bridgeTokenOutPrice,
-            claimParams.toTokenPrice,
-            claimParams.swapRoute
-        );
+        (uint256 paymentTokenConsumed, bool finalCallSuccess) = _gatewayCfg()
+            .claimInvoiceBridged(
+                invoice,
+                bridgedClaimParams,
+                claimParams.bridgeTokenOutPrice,
+                claimParams.toTokenPrice,
+                claimParams.swapRoute
+            );
 
         // Transfer any surplus bridged tokens to the refund address.
         uint256 surplus = availableAmount - paymentTokenConsumed;
@@ -433,10 +437,12 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
             // Call from the destination chain or same chain payments: only allow refund if the invoice was never
             // processed (UNSEEN).
             require(invoiceStates[invoiceHash] == InvoiceState.UNSEEN, InvoiceAlreadyProcessed());
-            // Prevent draining the vault if a relayer already fast-finished and is owed repayment.
+
+            // Prevent draining the vault if a relayer already fast-finished for same chain payments and is owed repayment.
             require(invoiceFastFinisher[invoiceHash] == address(0), InvoiceAlreadyFastFinished());
         }
 
+        // Sweep the tokens from the invoice vault.
         _createAndSweepInvoice(invoice, token, payable(invoice.refundAddress));
 
         emit InvoiceLifecycleUpdated(invoiceHash, PaymentLifecycleStage.REFUNDED, invoice.userId, false);
@@ -485,7 +491,7 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
             // Set the landing as claimed.
             landingClaimed[landingAddr] = true;
 
-            // Process the vault transfer on the same chain.
+            // Prepare the parameters for `processVaultTransferSameChain`.
             KiraGatewayLib.ProcessVaultTransferSameChainParams memory sameChainParams =
                 KiraGatewayLib.ProcessVaultTransferSameChainParams({
                     paymentToken: processParams.paymentToken,
@@ -495,6 +501,8 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
                     swapRoute: processParams.swapRoute,
                     availableAmount: availableAmount
                 });
+
+            // Process the vault transfer on the same chain.
             finalCallSuccess = cfg.processVaultTransferSameChain(vaultParams, sameChainParams);
         } else {
             //------ CROSS-CHAIN PAYMENT --//
@@ -505,8 +513,9 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
             // Set the landing as used.
             bridgeLandingUsed[landingAddr] = true;
 
-            // Process the vault transfer on the cross-chain.
             uint256 paymentTokenConsumed;
+
+            // Prepare the parameters for `processVaultTransferCrossChain`.
             KiraGatewayLib.ProcessVaultTransferCrossChainParams memory crossChainParams =
                 KiraGatewayLib.ProcessVaultTransferCrossChainParams({
                     flowId: bytes32(uint256(uint160(landingAddr))),
@@ -521,6 +530,8 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
                     bridgeExtraData: processParams.bridgeExtraData,
                     availableAmount: availableAmount
                 });
+
+            // Process the vault transfer on the cross-chain.
             (paymentTokenConsumed, finalCallSuccess) = cfg.processVaultTransferCrossChain(vaultParams, crossChainParams);
         }
 
@@ -545,6 +556,7 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         _validateVaultAttestation(vaultParams, fastFinishParams.attestation);
         require(vaultParams.toChainId == block.chainid, WrongChain());
         require(landing.vaultAddr == VAULT_FACTORY.getReusableVaultAddress(vaultParams), LandingVaultMismatch());
+
         // Validate the landing.
         (address landingAddr,) = KiraGatewayLib.landingAddress(BRIDGE_LANDING_IMPL, landing);
         require(!landingClaimed[landingAddr], LandingAlreadyClaimed());
@@ -556,7 +568,10 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
             TokenMismatch()
         );
         require(address(fastFinishParams.toTokenPrice.token) == address(vaultParams.toToken), TokenMismatch());
+
         KiraGatewayLib.GatewayConfig memory cfg = _gatewayCfg();
+
+        // Validate the minimum delivery amount.
         cfg.validateMinDelivery(
             fastFinishParams.bridgeTokenOutPrice,
             fastFinishParams.toTokenPrice,
@@ -569,8 +584,12 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
 
         // Pull toToken from relayer and deliver to recipient.
         TokenUtils.transferFrom(vaultParams.toToken, msg.sender, address(this), fastFinishParams.amountToDeliver);
+
+        // Collect the protocol fee.
         uint256 netAmount =
             cfg.collectFeeFromGateway(vaultParams.toToken, fastFinishParams.amountToDeliver, true, vaultParams.userId);
+
+        // Deliver the funds to the recipient or to the payment handler.
         bool finalCallSuccess =
             cfg.deliver(vaultParams.toToken, vaultParams.toAddress, vaultParams.finalCallData, netAmount);
 
@@ -593,6 +612,7 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         _validateVaultAttestation(vaultParams, claimParams.attestation);
         require(vaultParams.toChainId == block.chainid, WrongChain());
         require(landing.vaultAddr == VAULT_FACTORY.getReusableVaultAddress(vaultParams), LandingVaultMismatch());
+
         // Validate the landing.
         (address landingAddr, bytes32 salt) = KiraGatewayLib.landingAddress(BRIDGE_LANDING_IMPL, landing);
         require(!landingClaimed[landingAddr], LandingAlreadyClaimed());
@@ -602,25 +622,24 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         if (landingAddr.code.length == 0) {
             Clones.cloneDeterministic(BRIDGE_LANDING_IMPL, salt);
         }
-
+        // Get the deliver token.
         IERC20 deliverToken = landing.bridgeTokenOut.token;
 
         // Pull the full balance of bridged tokens from landing to gateway.
         uint256 bridgedAmount = IKiraBridgeLanding(payable(landingAddr)).pull(deliverToken);
         require(bridgedAmount > 0, NothingToClaim());
 
-        KiraGatewayLib.GatewayConfig memory cfg = _gatewayCfg();
-
         // Claim the transfer.
-        bool finalCallSuccess = cfg.claimVaultTransferBridged(
-            vaultParams,
-            deliverToken,
-            landingFastFinisher[landingAddr],
-            bridgedAmount,
-            claimParams.bridgeTokenOutPrice,
-            claimParams.toTokenPrice,
-            claimParams.swapRoute
-        );
+        bool finalCallSuccess = _gatewayCfg()
+            .claimVaultTransferBridged(
+                vaultParams,
+                deliverToken,
+                landingFastFinisher[landingAddr],
+                bridgedAmount,
+                claimParams.bridgeTokenOutPrice,
+                claimParams.toTokenPrice,
+                claimParams.swapRoute
+            );
 
         emit VaultLifecycleUpdated(
             bytes32(uint256(uint160(landing.vaultAddr))),
@@ -729,14 +748,17 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         _verifyAttestation(VAULT_ATTESTATION_TYPEHASH, _hashVaultParams(params), params.userId, validBefore, sig);
     }
 
+    /// @notice Hash the invoice.
     function _hashInvoice(Invoice calldata invoice) internal pure returns (bytes32) {
         return keccak256(abi.encode(invoice));
     }
 
+    /// @notice Hash the vault params.
     function _hashVaultParams(ReusableVaultParams calldata params) internal pure returns (bytes32) {
         return keccak256(abi.encode(params));
     }
 
+    /// @notice Create and sweep the invoice.
     function _createAndSweepInvoice(Invoice calldata invoice, IERC20 token, address payable to)
         internal
         returns (IKiraInvoice invoiceVault, uint256 sweptAmount)

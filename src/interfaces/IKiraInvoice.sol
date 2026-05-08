@@ -12,6 +12,10 @@ import {Invoice} from "../libraries/KiraPayTypes.sol";
  *
  * @dev One vault per invoice. The vault address is deterministic from the invoice
  *      struct — payers can derive the deposit address off-chain without any on-chain call.
+ *      Each vault is single-use: once the gateway marks the invoice COMPLETE or REFUNDED,
+ *      the vault is permanently exhausted. No further sweeps are possible because the gateway
+ *      enforces terminal-state checks before touching the vault, and `sweep` transfers the full
+ *      balance leaving nothing to reclaim.
  */
 interface IKiraInvoice {
     /* ================ Errors ================ */

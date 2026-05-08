@@ -94,17 +94,19 @@ interface IKiraSwapExecutor {
     /**
      * @notice Executes a swap through an approved router.
      *         Tokens must be in this contract before calling.
-     * @dev Reusable vault settlement uses a full-balance transfer policy on `route.tokenOut`.
-     * After the swap, the executor treats its entire `tokenOut` balance as the
-     * amount to settle for this transfer, so no intentional residual balance remains.
-     * Distribution rules:
-     * 1) finalCallData != empty:
-     *    - full `tokenOut` balance is processed through `executeFinalCall`.
-     * 2) finalCallData == empty && recipient != GATEWAY (same-chain):
-     *    - full `tokenOut` balance is transferred to `recipient`.
-     * 3) finalCallData == empty && recipient == GATEWAY (cross-chain vault):
-     *    - full `tokenOut` balance (after fee) is transferred to `GATEWAY` for bridging.
-     *      The entire swap output is bridged.
+     * @dev Swap+settlement paths:
+     *      - Invoice path (`isInvoice = true`):
+     *        1) WithFinalCall: post-fee full `tokenOut` balance is sent via `executeFinalCall`.
+     *        2) NoFinalCall: transfers `minSwapAmountOut` to `recipient`, then sweeps any surplus to invoice `recipient`.
+     *      - Reusable-vault path (`isInvoice = false`):
+     *        1) WithFinalCall: post-fee full `tokenOut` balance to the router output is sent via `executeFinalCall`.
+     *        2) NoFinalCall + `recipient == GATEWAY`: full `tokenOut` balance is swept to `GATEWAY` for cross-chain bridging.
+     *        3) NoFinalCall + `recipient != GATEWAY`: full `tokenOut` balance is swept to `recipient` (same-chain).
+     * @dev Protocol fee behavior:
+     *      - Fee is applied only when `collectFee = true`.
+     *      - Invoice path computes fee from `minSwapAmountOut` (target settlement amount).
+     *      - Reusable-vault path computes fee from the full post-swap `tokenOut` balance.
+     *      - If fee manager is unset (or fee computes to zero), no deduction occurs.
      * @param params            Packed swap and settlement parameters.
      * @return amountToProcess  — returns the amount to process.
      */

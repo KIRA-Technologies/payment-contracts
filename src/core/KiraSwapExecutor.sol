@@ -96,27 +96,36 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
     {
         require(approvedRouters[params.route.router], RouterNotApproved());
 
+        // Get the balance of the output token before the swap.
         uint256 balanceBefore = TokenUtils.getBalanceOf(params.route.tokenOut, address(this));
 
         if (address(params.route.tokenIn) == address(0)) {
+            // Native ETH: call the router.
             (bool success,) = params.route.router.call{value: params.route.amountIn}(params.route.data);
             require(success, SwapFailed());
         } else {
+            // ERC20: approve the input token, call the router, reset approval.
             TokenUtils.approve(params.route.tokenIn, params.route.router, params.route.amountIn);
             (bool success,) = params.route.router.call(params.route.data);
             TokenUtils.approve(params.route.tokenIn, params.route.router, 0);
             require(success, SwapFailed());
         }
 
+        // Get the balance of the output token after the swap.
         uint256 balanceAfter = TokenUtils.getBalanceOf(params.route.tokenOut, address(this));
+        // Get the actual amount of the output token after the swap.
         uint256 amountOut = balanceAfter - balanceBefore;
+        // Require the actual amount to be greater than or equal to the minimum swap amount out.
         require(amountOut >= params.minSwapAmountOut, InsufficientOutput());
 
         if (params.isInvoice) {
             //------ INVOICE PAYMENT ------//
 
+            // Set the amount to process to the minimum swap amount out.
             amountToProcess = params.minSwapAmountOut;
+            // Get the fee collected from the executor.
             uint256 feeCollected;
+            // If the fee collection is enabled, collect the fee from the executor.
             if (params.collectFee) {
                 feeCollected = _collectFeeFromExecutor(params.route.tokenOut, amountToProcess, params.userId);
                 amountToProcess -= feeCollected;
@@ -130,13 +139,13 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
                 );
             } else {
                 // Two scenarios fall under this:
-                // 1. Same chain payment, with swap, no final call (recipient is the invoice owner)
+                // 1. Same chain payment, with swap, no final call (recipient is the invoice recipient)
                 // 2. Cross chain payment, with swap (recipient is the Gateway)
 
-                // Transfer the minimum output amount to the invoice owner (1) or to the Gateway for bridging (2).
+                // Transfer the minimum output amount to the invoice recipient (1) or to the Gateway for bridging (2).
                 TokenUtils.transfer(params.route.tokenOut, payable(params.recipient), amountToProcess);
 
-                // Transfer any surplus tokens to the invoice owner
+                // Transfer any surplus tokens to the invoice recipient
                 TokenUtils.transferBalance({token: params.route.tokenOut, recipient: payable(params.recipient)});
                 // No final-call executed; set true to indicate no failure occurred.
                 finalCallSuccess = true;
@@ -144,7 +153,9 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
         } else {
             //------ REUSABLE VAULT PAYMENT ------//
 
+            // Set the amount to process to the balance after the swap.
             amountToProcess = balanceAfter;
+            // Get the fee collected from the executor.
             if (params.collectFee) {
                 amountToProcess -= _collectFeeFromExecutor(params.route.tokenOut, amountToProcess, params.userId);
             }
@@ -195,7 +206,7 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
             (success,) = to.call(extraData);
             TokenUtils.approve(token, to, 0);
         }
-        // Send any funds left in the executor to the refund address.
+        // Send any funds left in the executor to the invoice or the reusable vault recipient.
         TokenUtils.transferBalance({token: token, recipient: refundAddr});
     }
 
