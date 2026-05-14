@@ -9,6 +9,11 @@ import {IKiraReusableVault} from "./IKiraReusableVault.sol";
  */
 interface IKiraReusableVaultFactory {
     error ZeroGateway();
+    error AlreadyInitialized();
+    error NotDeployer();
+    error GatewayNotSet();
+
+    event GatewaySet(address indexed gateway);
 
     /**
      * @notice Emitted when a new vault clone is deployed.
@@ -23,6 +28,8 @@ interface IKiraReusableVaultFactory {
 
     /**
      * @notice Deploys a reusable vault for the given params, or returns the existing clone.
+     * @dev Intentionally permissionless. This is safe because the gateway requires a valid off-chain attestation to
+     *      process any vault transfer; a pre-deployed clone with no attestation is inert.
      * @return vault  The reusable vault (existing or newly deployed).
      */
     function createReusableVault(ReusableVaultParams calldata params) external returns (IKiraReusableVault vault);

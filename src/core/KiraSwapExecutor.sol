@@ -22,7 +22,8 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
     /* ================ State ================ */
 
     /// Gateway address — the only caller allowed to execute swaps and sweeps.
-    address public immutable GATEWAY;
+    /// Set once after deployment via setGateway(); cannot be changed thereafter.
+    address public GATEWAY;
 
     /// Routers that swapAndTransfer() is permitted to call.
     mapping(address => bool) public approvedRouters;
@@ -34,13 +35,24 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
     /* ================ Constructor ================ */
 
     /**
-     * @param _gateway  KiraPayGateway address. Immutable after deployment.
-     * @param _owner    Owner address for router whitelist management.
+     * @param _protocolFeeManager  Fee manager — immutable after deployment.
+     * @param _owner               Owner address for router whitelist management.
      */
-    constructor(address _gateway, IProtocolFeeManager _protocolFeeManager, address _owner) Ownable(_owner) {
+    constructor(IProtocolFeeManager _protocolFeeManager, address _owner) Ownable(_owner) {
+        PROTOCOL_FEE_MANAGER = _protocolFeeManager;
+    }
+
+    /* ================ Init ================ */
+
+    /**
+     * @notice Sets the gateway address. One-time call by the owner immediately after deployment.
+     * @param _gateway  KiraPayGateway address.
+     */
+    function setGateway(address _gateway) external onlyOwner {
+        require(GATEWAY == address(0), AlreadyInitialized());
         require(_gateway != address(0), ZeroGateway());
         GATEWAY = _gateway;
-        PROTOCOL_FEE_MANAGER = _protocolFeeManager;
+        emit GatewaySet(_gateway);
     }
 
     function protocolFeeManager() external view returns (IProtocolFeeManager) {

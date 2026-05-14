@@ -18,7 +18,8 @@ contract KiraBridger is IKiraBridger, Ownable {
     /* ================ State ================ */
 
     /// Gateway address — the only caller allowed to initiate outbound bridges.
-    address public immutable GATEWAY;
+    /// Set once after deployment via setGateway(); cannot be changed thereafter.
+    address public GATEWAY;
 
     /// Per-chain outbound adapter. Gateway calls sendToChain() which delegates here.
     mapping(uint256 chainId => IKiraBridger adapter) public chainAdapters;
@@ -26,12 +27,21 @@ contract KiraBridger is IKiraBridger, Ownable {
     /* ================ Constructor ================ */
 
     /**
-     * @param _gateway  KiraPayGateway address. Immutable after deployment.
-     * @param _owner    Owner address for adapter registry management.
+     * @param _owner  Owner address for adapter registry management.
      */
-    constructor(address _gateway, address _owner) Ownable(_owner) {
+    constructor(address _owner) Ownable(_owner) {}
+
+    /* ================ Init ================ */
+
+    /**
+     * @notice Sets the gateway address. One-time call by the owner immediately after deployment.
+     * @param _gateway  KiraPayGateway address.
+     */
+    function setGateway(address _gateway) external onlyOwner {
+        require(GATEWAY == address(0), AlreadyInitialized());
         require(_gateway != address(0), ZeroGateway());
         GATEWAY = _gateway;
+        emit GatewaySet(_gateway);
     }
 
     /* ================ Modifiers ================ */

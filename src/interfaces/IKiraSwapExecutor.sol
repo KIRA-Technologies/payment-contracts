@@ -35,6 +35,7 @@ interface IKiraSwapExecutor {
     /* ================ Errors ================ */
 
     error ZeroGateway();
+    error AlreadyInitialized();
     error NotGateway();
     error ZeroRouter();
     error RouterNotApproved();
@@ -45,6 +46,7 @@ interface IKiraSwapExecutor {
 
     /* ================ Events ================ */
 
+    event GatewaySet(address indexed gateway);
     event RouterAdded(address indexed router);
     event RouterRemoved(address indexed router);
     event HandlerAdded(address indexed handler);

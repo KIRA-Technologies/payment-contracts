@@ -21,26 +21,42 @@ contract KiraInvoiceFactory is IKiraInvoiceFactory {
     /* ================ State ================ */
 
     /// KiraPayGateway address forwarded to every invoice clone at initialization.
-    address public immutable GATEWAY;
+    /// Set once after deployment via setGateway(); cannot be changed thereafter.
+    address public GATEWAY;
 
     /// KiraInvoice logic contract — shared by all clones.
     address public immutable IMPLEMENTATION;
 
+    /// Deployer address — the only account allowed to call setGateway().
+    address private immutable DEPLOYER;
+
     /* ================ Constructor ================ */
 
+    constructor() {
+        DEPLOYER = msg.sender;
+        IMPLEMENTATION = address(new KiraInvoice());
+    }
+
+    /* ================ Init ================ */
+
     /**
+     * @notice Sets the gateway address. One-time call by the deployer immediately after deployment.
      * @param _gateway  KiraPayGateway address injected into each cloned invoice.
      */
-    constructor(address _gateway) {
+    function setGateway(address _gateway) external {
+        require(msg.sender == DEPLOYER, NotDeployer());
+        require(GATEWAY == address(0), AlreadyInitialized());
         require(_gateway != address(0), ZeroGateway());
         GATEWAY = _gateway;
-        IMPLEMENTATION = address(new KiraInvoice());
+        emit GatewaySet(_gateway);
     }
 
     /* ================ Factory ================ */
 
     /// @inheritdoc IKiraInvoiceFactory
     function createInvoice(Invoice calldata invoice) external returns (IKiraInvoice invoiceVault) {
+        require(GATEWAY != address(0), GatewayNotSet());
+
         bytes32 invoiceHash = keccak256(abi.encode(invoice));
         address predicted = Clones.predictDeterministicAddress(IMPLEMENTATION, invoiceHash);
 

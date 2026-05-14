@@ -295,18 +295,15 @@ abstract contract BaseTest is Test {
     // Shared deployment helpers
     // -----------------------------------------------------------------
 
-    /// @notice Deploys the full Kira contract stack.
+    /// @notice Deploys the full Kira contract stack using two-phase initialization.
     ///         Must be called after usdc/weth/bridgeToken are set (local or fork addresses).
     ///
-    ///         Nonce-based gateway address prediction works regardless of how many
-    ///         contracts were deployed before this call, because deployerNonce is
-    ///         captured immediately before the first deployment here:
+    ///         Phase 1 — deploy all contracts:
+    ///           feeManager | registryImpl | registryProxy | pricer
+    ///           executor   | kiraBridger  | invoiceFactory | vaultFactory | gateway
     ///
-    ///           nonce+0 feeManager    | nonce+1 registryImpl  | nonce+2 registryProxy
-    ///           nonce+3 pricer        | nonce+4 executor       | nonce+5 kiraBridger
-    ///           nonce+6 invoiceFactory | nonce+7 vaultFactory  | nonce+8 gateway
+    ///         Phase 2 — wire gateway into each contract via setGateway().
     function _deployKiraStack() internal {
-        uint256 deployerNonce = vm.getNonce(address(this));
         feeManager = new ProtocolFeeManager(OWNER, FEE_COLLECTOR);
         {
             KiraAccountRegistry registryImpl = new KiraAccountRegistry();
@@ -315,13 +312,12 @@ abstract contract BaseTest is Test {
             ERC1967Proxy registryProxy = new ERC1967Proxy(address(registryImpl), initData);
             accountRegistry = KiraAccountRegistry(address(registryProxy));
         }
-        address predictedGateway = vm.computeCreateAddress(address(this), deployerNonce + 8);
 
         pricer = new KiraPayPricer(signerAddr, MAX_PRICE_AGE);
-        executor = new KiraSwapExecutor(predictedGateway, IProtocolFeeManager(address(feeManager)), OWNER);
-        kiraBridger = new KiraBridger(predictedGateway, OWNER);
-        invoiceFactory = new KiraInvoiceFactory(predictedGateway);
-        vaultFactory = new KiraReusableVaultFactory(predictedGateway);
+        executor = new KiraSwapExecutor(IProtocolFeeManager(address(feeManager)), OWNER);
+        kiraBridger = new KiraBridger(OWNER);
+        invoiceFactory = new KiraInvoiceFactory();
+        vaultFactory = new KiraReusableVaultFactory();
         gateway = new KiraPayGateway(
             OWNER,
             executor,
@@ -334,10 +330,17 @@ abstract contract BaseTest is Test {
             attestationSignerAddr,
             DEFAULT_SLIPPAGE_BPS
         );
-        assertEq(address(gateway), predictedGateway, "Gateway address prediction mismatch");
 
         vm.startPrank(OWNER);
         feeManager.setRegistrar(address(accountRegistry));
+        executor.setGateway(address(gateway));
+        kiraBridger.setGateway(address(gateway));
+        vm.stopPrank();
+
+        invoiceFactory.setGateway(address(gateway));
+        vaultFactory.setGateway(address(gateway));
+
+        vm.startPrank(OWNER);
         accountRegistry.addAccount(ACCOUNT_ID, PAYER, RECIPIENT, address(usdc), block.chainid, 0, 0);
         vm.stopPrank();
     }

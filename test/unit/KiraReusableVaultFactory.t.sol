@@ -22,12 +22,13 @@ contract KiraReusableVaultFactoryTest is Test {
     /* ================ Setup ================ */
 
     function setUp() public {
-        factory = new KiraReusableVaultFactory(gateway);
+        factory = new KiraReusableVaultFactory();
+        factory.setGateway(gateway);
     }
 
-    /* ================ Constructor ================ */
+    /* ================ setGateway ================ */
 
-    function test_constructor_setsGateway() public view {
+    function test_setGateway_setsGateway() public view {
         assertEq(factory.GATEWAY(), gateway);
     }
 
@@ -37,9 +38,22 @@ contract KiraReusableVaultFactoryTest is Test {
         assertTrue(impl.code.length > 0);
     }
 
-    function test_constructor_zeroGateway_reverts() public {
+    function test_setGateway_zeroGateway_reverts() public {
+        KiraReusableVaultFactory freshFactory = new KiraReusableVaultFactory();
         vm.expectRevert(IKiraReusableVaultFactory.ZeroGateway.selector);
-        new KiraReusableVaultFactory(address(0));
+        freshFactory.setGateway(address(0));
+    }
+
+    function test_setGateway_alreadyInitialized_reverts() public {
+        vm.expectRevert(IKiraReusableVaultFactory.AlreadyInitialized.selector);
+        factory.setGateway(makeAddr("other"));
+    }
+
+    function test_setGateway_notDeployer_reverts() public {
+        KiraReusableVaultFactory freshFactory = new KiraReusableVaultFactory();
+        vm.expectRevert(IKiraReusableVaultFactory.NotDeployer.selector);
+        vm.prank(makeAddr("stranger"));
+        freshFactory.setGateway(gateway);
     }
 
     /* ================ createReusableVault ================ */
@@ -91,6 +105,21 @@ contract KiraReusableVaultFactoryTest is Test {
         IKiraReusableVault vault2 = factory.createReusableVault(params2);
 
         assertTrue(address(vault1) != address(vault2));
+    }
+
+    function test_createReusableVault_clone_reverts() public {
+        ReusableVaultParams memory params = _makeParams(makeAddr("recipient"));
+        IKiraReusableVault vault = factory.createReusableVault(params);
+
+        vm.expectRevert(IKiraReusableVault.AlreadyInitialized.selector);
+        KiraReusableVault(payable(address(vault))).initialize(keccak256(abi.encode(params)), gateway);
+    }
+
+    function test_vault_implementation_reverts() public {
+        address impl = factory.IMPLEMENTATION();
+
+        vm.expectRevert(IKiraReusableVault.AlreadyInitialized.selector);
+        KiraReusableVault(payable(impl)).initialize(bytes32(uint256(1)), gateway);
     }
 
     /* ================ getReusableVaultAddress ================ */

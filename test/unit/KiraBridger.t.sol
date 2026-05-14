@@ -30,18 +30,34 @@ contract KiraBridgerTest is Test {
         gateway = address(this); // test acts as gateway
         bridgeToken = new MockERC20("Bridge Token", "BT", 6);
         adapter = new MockBridgeAdapter(address(bridgeToken));
-        bridger = new KiraBridger(gateway, owner);
+        bridger = new KiraBridger(owner);
+        vm.prank(owner);
+        bridger.setGateway(gateway);
     }
 
-    /* ================ Constructor ================ */
+    /* ================ setGateway ================ */
 
-    function test_constructor_setsGateway() public view {
+    function test_setGateway_setsGateway() public view {
         assertEq(bridger.GATEWAY(), gateway);
     }
 
-    function test_constructor_zeroGateway_reverts() public {
+    function test_setGateway_zeroGateway_reverts() public {
+        KiraBridger freshBridger = new KiraBridger(owner);
         vm.expectRevert(IKiraBridger.ZeroGateway.selector);
-        new KiraBridger(address(0), owner);
+        vm.prank(owner);
+        freshBridger.setGateway(address(0));
+    }
+
+    function test_setGateway_alreadyInitialized_reverts() public {
+        vm.expectRevert(IKiraBridger.AlreadyInitialized.selector);
+        vm.prank(owner);
+        bridger.setGateway(makeAddr("other"));
+    }
+
+    function test_setGateway_notOwner_reverts() public {
+        KiraBridger freshBridger = new KiraBridger(owner);
+        vm.expectRevert();
+        freshBridger.setGateway(gateway);
     }
 
     /* ================ setChainAdapter ================ */

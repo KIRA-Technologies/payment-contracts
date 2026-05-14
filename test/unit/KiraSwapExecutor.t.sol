@@ -44,7 +44,9 @@ contract KiraSwapExecutorTest is Test {
     function setUp() public {
         gateway = address(this); // Test contract acts as gateway
 
-        executor = new KiraSwapExecutor(gateway, IProtocolFeeManager(address(0)), owner);
+        executor = new KiraSwapExecutor(IProtocolFeeManager(address(0)), owner);
+        vm.prank(owner);
+        executor.setGateway(gateway);
         tokenIn = new MockERC20("Token In", "IN", 18);
         tokenOut = new MockERC20("Token Out", "OUT", 6);
         router = new MockSwapRouter();
@@ -57,21 +59,34 @@ contract KiraSwapExecutorTest is Test {
 
     /* ================ Constructor ================ */
 
-    function test_constructor_setsGateway() public view {
+    function test_setGateway_setsGateway() public view {
         assertEq(executor.GATEWAY(), gateway);
     }
 
     function test_constructor_setsProtocolFeeManager() public {
         MockProtocolFeeManager feeManager = new MockProtocolFeeManager();
-        KiraSwapExecutor executorWithFeeManager =
-            new KiraSwapExecutor(gateway, IProtocolFeeManager(address(feeManager)), owner);
+        KiraSwapExecutor executorWithFeeManager = new KiraSwapExecutor(IProtocolFeeManager(address(feeManager)), owner);
 
         assertEq(address(executorWithFeeManager.protocolFeeManager()), address(feeManager));
     }
 
-    function test_constructor_zeroGateway_reverts() public {
+    function test_setGateway_zeroGateway_reverts() public {
+        KiraSwapExecutor freshExecutor = new KiraSwapExecutor(IProtocolFeeManager(address(0)), owner);
         vm.expectRevert(IKiraSwapExecutor.ZeroGateway.selector);
-        new KiraSwapExecutor(address(0), IProtocolFeeManager(address(0)), owner);
+        vm.prank(owner);
+        freshExecutor.setGateway(address(0));
+    }
+
+    function test_setGateway_alreadyInitialized_reverts() public {
+        vm.expectRevert(IKiraSwapExecutor.AlreadyInitialized.selector);
+        vm.prank(owner);
+        executor.setGateway(makeAddr("other"));
+    }
+
+    function test_setGateway_notOwner_reverts() public {
+        KiraSwapExecutor freshExecutor = new KiraSwapExecutor(IProtocolFeeManager(address(0)), owner);
+        vm.expectRevert();
+        freshExecutor.setGateway(gateway);
     }
 
     /* ================ Router whitelist ================ */
@@ -310,8 +325,9 @@ contract KiraSwapExecutorTest is Test {
         MockProtocolFeeManager feeManager = new MockProtocolFeeManager();
         uint256 fee = 25e6;
         feeManager.setFee(fee);
-        KiraSwapExecutor executorWithFeeManager =
-            new KiraSwapExecutor(gateway, IProtocolFeeManager(address(feeManager)), owner);
+        KiraSwapExecutor executorWithFeeManager = new KiraSwapExecutor(IProtocolFeeManager(address(feeManager)), owner);
+        vm.prank(owner);
+        executorWithFeeManager.setGateway(gateway);
 
         vm.prank(owner);
         executorWithFeeManager.addRouter(address(router));

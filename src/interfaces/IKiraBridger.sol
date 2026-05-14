@@ -33,8 +33,13 @@ interface IKiraBridger {
     /* ================ Errors ================ */
 
     error ZeroGateway();
+    error AlreadyInitialized();
     error NotGateway();
     error AdapterNotSet();
+
+    /* ================ Events ================ */
+
+    event GatewaySet(address indexed gateway);
 
     /**
      * @notice Returns the source-side token that must be sent into the bridge for the given

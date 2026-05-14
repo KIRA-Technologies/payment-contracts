@@ -21,12 +21,13 @@ contract KiraInvoiceFactoryTest is Test {
     /* ================ Setup ================ */
 
     function setUp() public {
-        factory = new KiraInvoiceFactory(gateway);
+        factory = new KiraInvoiceFactory();
+        factory.setGateway(gateway);
     }
 
-    /* ================ Constructor ================ */
+    /* ================ setGateway ================ */
 
-    function test_constructor_setsGateway() public view {
+    function test_setGateway_setsGateway() public view {
         assertEq(factory.GATEWAY(), gateway);
     }
 
@@ -36,9 +37,22 @@ contract KiraInvoiceFactoryTest is Test {
         assertTrue(impl.code.length > 0);
     }
 
-    function test_constructor_zeroGateway_reverts() public {
+    function test_setGateway_zeroGateway_reverts() public {
+        KiraInvoiceFactory freshFactory = new KiraInvoiceFactory();
         vm.expectRevert(IKiraInvoiceFactory.ZeroGateway.selector);
-        new KiraInvoiceFactory(address(0));
+        freshFactory.setGateway(address(0));
+    }
+
+    function test_setGateway_alreadyInitialized_reverts() public {
+        vm.expectRevert(IKiraInvoiceFactory.AlreadyInitialized.selector);
+        factory.setGateway(makeAddr("other"));
+    }
+
+    function test_setGateway_notDeployer_reverts() public {
+        KiraInvoiceFactory freshFactory = new KiraInvoiceFactory();
+        vm.expectRevert(IKiraInvoiceFactory.NotDeployer.selector);
+        vm.prank(makeAddr("stranger"));
+        freshFactory.setGateway(gateway);
     }
 
     /* ================ createInvoice ================ */
@@ -103,6 +117,21 @@ contract KiraInvoiceFactoryTest is Test {
         IKiraInvoice vault2 = factory.createInvoice(invoice2);
 
         assertTrue(address(vault1) != address(vault2));
+    }
+
+    function test_createInvoice_clone_reverts() public {
+        Invoice memory invoice = _makeInvoice(1);
+        IKiraInvoice vault = factory.createInvoice(invoice);
+
+        vm.expectRevert(IKiraInvoice.AlreadyInitialized.selector);
+        KiraInvoice(payable(address(vault))).initialize(keccak256(abi.encode(invoice)), gateway);
+    }
+
+    function test_invoice_implementation_reverts() public {
+        address impl = factory.IMPLEMENTATION();
+
+        vm.expectRevert(IKiraInvoice.AlreadyInitialized.selector);
+        KiraInvoice(payable(impl)).initialize(bytes32(uint256(1)), gateway);
     }
 
     /* ================ getInvoiceAddress ================ */
