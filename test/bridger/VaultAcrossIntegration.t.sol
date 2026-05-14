@@ -13,6 +13,9 @@ import {IntegrationBaseTest} from "../base/IntegrationBaseTest.t.sol";
 /// @notice Across integration tests for reusable-vault cross-chain flows on a Base fork.
 /// @dev Exercises processVaultTransfer/claimVaultTransfer with real source-chain depositV3 calls.
 ///      Destination delivery is simulated with `deal`.
+///      Run with:
+///      BASE_RPC_URL=<rpc> FLOW_TEST_ENV=BASE_MAINNET forge test \
+///        --match-contract VaultAcrossIntegrationTest -vvv
 contract VaultAcrossIntegrationTest is IntegrationBaseTest {
     /* ================ USDC bridge quote ================ */
     // Quote fixture: test/fixture/acrossExactInputQuoteErc20.json

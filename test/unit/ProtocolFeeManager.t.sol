@@ -15,7 +15,7 @@ contract ProtocolFeeManagerTest is Test {
     address internal collector = makeAddr("collector");
     address internal other = makeAddr("other");
 
-    bytes32 internal constant USER_ID = keccak256("merchant-1");
+    bytes32 internal constant ACCOUNT_ID = keccak256("merchant-1");
 
     MockERC20 internal tokenA;
     MockERC20 internal tokenB;
@@ -28,19 +28,19 @@ contract ProtocolFeeManagerTest is Test {
 
     function test_computeFee_collectorZero_returnsZero() public {
         vm.prank(owner);
-        feeManager.setUserFeeConfig(USER_ID, 100, 200);
+        feeManager.setAccountFeeConfig(ACCOUNT_ID, 100, 200);
         vm.prank(owner);
         feeManager.setCollector(address(0));
 
-        uint256 fee = feeManager.computeFee(1_000_000, true, USER_ID);
+        uint256 fee = feeManager.computeFee(1_000_000, true, ACCOUNT_ID);
         assertEq(fee, 0);
     }
 
     function test_computeFee_nonZeroCollector_readsFeeConfig() public {
         vm.prank(owner);
-        feeManager.setUserFeeConfig(USER_ID, 100, 200); // 2% routed
+        feeManager.setAccountFeeConfig(ACCOUNT_ID, 100, 200); // 2% routed
 
-        uint256 fee = feeManager.computeFee(1_000_000, true, USER_ID);
+        uint256 fee = feeManager.computeFee(1_000_000, true, ACCOUNT_ID);
         assertEq(fee, 20_000);
     }
 

@@ -292,14 +292,14 @@ contract KiraSwapExecutorTest is Test {
         _addRouter();
         uint256 amountIn = 100e18;
         uint256 amountOut = 3000e6;
-        bytes32 userId = bytes32(uint256(123));
+        bytes32 accountId = bytes32(uint256(123));
         address vaultRecipient = makeAddr("vaultRecipient");
 
         tokenIn.mint(address(executor), amountIn);
         SwapRoute memory route = _makeRoute(amountIn, amountOut);
 
         (uint256 processed,) =
-            executor.swapAndTransfer(_swapParams(route, amountOut, vaultRecipient, "", false, true, userId));
+            executor.swapAndTransfer(_swapParams(route, amountOut, vaultRecipient, "", false, true, accountId));
 
         // Fee manager is address(0) in setUp, so amount is transferred untouched.
         assertEq(processed, amountOut);
@@ -318,7 +318,7 @@ contract KiraSwapExecutorTest is Test {
 
         uint256 amountIn = 100e18;
         uint256 amountOut = 3000e6;
-        bytes32 userId = bytes32(uint256(456));
+        bytes32 accountId = bytes32(uint256(456));
         address vaultRecipient = makeAddr("vaultRecipientWithFee");
 
         tokenIn.mint(address(executorWithFeeManager), amountIn);
@@ -331,7 +331,7 @@ contract KiraSwapExecutorTest is Test {
         });
 
         (uint256 processed,) = executorWithFeeManager.swapAndTransfer(
-            _swapParams(route, amountOut, vaultRecipient, "", false, true, userId)
+            _swapParams(route, amountOut, vaultRecipient, "", false, true, accountId)
         );
 
         assertEq(processed, amountOut - fee);
@@ -433,7 +433,7 @@ contract KiraSwapExecutorTest is Test {
         bytes memory finalCallData,
         bool isInvoice,
         bool collectFee,
-        bytes32 userId
+        bytes32 accountId
     ) internal pure returns (IKiraSwapExecutor.SwapAndTransferParams memory) {
         return IKiraSwapExecutor.SwapAndTransferParams({
             route: route,
@@ -442,7 +442,7 @@ contract KiraSwapExecutorTest is Test {
             finalCallData: finalCallData,
             isInvoice: isInvoice,
             collectFee: collectFee,
-            userId: userId
+            accountId: accountId
         });
     }
 

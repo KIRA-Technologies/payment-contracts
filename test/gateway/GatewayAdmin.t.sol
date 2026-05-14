@@ -318,40 +318,40 @@ contract GatewayAdminTest is BaseTest {
         feeManager.setCollector(makeAddr("x"));
     }
 
-    function test_setUserFeeConfig_success() public {
-        bytes32 merchantUserId = bytes32(uint256(uint160(makeAddr("merchant"))));
+    function test_setAccountFeeConfig_success() public {
+        bytes32 merchantAccountId = bytes32(uint256(uint160(makeAddr("merchant"))));
         vm.prank(OWNER);
         vm.expectEmit(true, false, false, true);
-        emit IProtocolFeeManager.UserFeeConfigSet(merchantUserId, 30, 50);
-        feeManager.setUserFeeConfig(merchantUserId, 30, 50);
+        emit IProtocolFeeManager.AccountFeeConfigSet(merchantAccountId, 30, 50);
+        feeManager.setAccountFeeConfig(merchantAccountId, 30, 50);
 
-        FeeConfig memory stored = feeManager.getUserFeeConfig(merchantUserId);
+        FeeConfig memory stored = feeManager.getAccountFeeConfig(merchantAccountId);
         assertEq(stored.baseFeeBps, 30);
         assertEq(stored.routedFeeBps, 50);
     }
 
-    function test_setUserFeeConfig_maxBps() public {
-        bytes32 merchantUserId = bytes32(uint256(uint160(makeAddr("merchant"))));
+    function test_setAccountFeeConfig_maxBps() public {
+        bytes32 merchantAccountId = bytes32(uint256(uint160(makeAddr("merchant"))));
         vm.prank(OWNER);
-        feeManager.setUserFeeConfig(merchantUserId, 1000, 1000);
-        assertEq(feeManager.getUserFeeConfig(merchantUserId).baseFeeBps, 1000);
+        feeManager.setAccountFeeConfig(merchantAccountId, 1000, 1000);
+        assertEq(feeManager.getAccountFeeConfig(merchantAccountId).baseFeeBps, 1000);
     }
 
-    function test_setUserFeeConfig_baseFeeTooHigh_reverts() public {
-        vm.prank(OWNER);
-        vm.expectRevert(IProtocolFeeManager.FeeTooHigh.selector);
-        feeManager.setUserFeeConfig(bytes32(uint256(uint160(makeAddr("merchant")))), 1001, 50);
-    }
-
-    function test_setUserFeeConfig_routedFeeTooHigh_reverts() public {
+    function test_setAccountFeeConfig_baseFeeTooHigh_reverts() public {
         vm.prank(OWNER);
         vm.expectRevert(IProtocolFeeManager.FeeTooHigh.selector);
-        feeManager.setUserFeeConfig(bytes32(uint256(uint160(makeAddr("merchant")))), 30, 1001);
+        feeManager.setAccountFeeConfig(bytes32(uint256(uint160(makeAddr("merchant")))), 1001, 50);
     }
 
-    function test_setUserFeeConfig_onlyOwner_reverts() public {
+    function test_setAccountFeeConfig_routedFeeTooHigh_reverts() public {
+        vm.prank(OWNER);
+        vm.expectRevert(IProtocolFeeManager.FeeTooHigh.selector);
+        feeManager.setAccountFeeConfig(bytes32(uint256(uint160(makeAddr("merchant")))), 30, 1001);
+    }
+
+    function test_setAccountFeeConfig_onlyOwner_reverts() public {
         vm.expectRevert();
-        feeManager.setUserFeeConfig(bytes32(uint256(uint160(makeAddr("merchant")))), 10, 20);
+        feeManager.setAccountFeeConfig(bytes32(uint256(uint160(makeAddr("merchant")))), 10, 20);
     }
 
     function test_collectFees_sweepsAccruedBalance() public {

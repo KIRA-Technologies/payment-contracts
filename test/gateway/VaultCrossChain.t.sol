@@ -72,7 +72,7 @@ contract VaultCrossChainTest is BaseTest {
             bytes32(uint256(uint160(vaultAddr))),
             PaymentLifecycleStage.PROCESSED_CROSS_CHAIN,
             bytes32(uint256(uint160(landingAddr))),
-            USER_ID,
+            ACCOUNT_ID,
             false
         );
         gateway.processVaultTransfer(
@@ -201,7 +201,7 @@ contract VaultCrossChainTest is BaseTest {
 
         ReusableVaultParams memory params = ReusableVaultParams({
             toChainId: activeDstChainId,
-            userId: USER_ID,
+            accountId: ACCOUNT_ID,
             toToken: IERC20(makeAddr("destToken")),
             toAddress: RECIPIENT,
             refundAddress: REFUND_ADDR,
@@ -514,7 +514,7 @@ contract VaultCrossChainTest is BaseTest {
             bytes32(uint256(uint160(vaultAddr))),
             PaymentLifecycleStage.FAST_FINISHED,
             bytes32(uint256(uint160(landingAddr))),
-            USER_ID,
+            ACCOUNT_ID,
             false
         );
         gateway.fastFinishVaultTransfer(
@@ -823,7 +823,7 @@ contract VaultCrossChainTest is BaseTest {
             bytes32(uint256(uint160(vaultAddr))),
             PaymentLifecycleStage.CLAIMED,
             bytes32(uint256(uint160(landingAddr))),
-            USER_ID,
+            ACCOUNT_ID,
             false
         );
         gateway.claimVaultTransfer(
@@ -888,7 +888,7 @@ contract VaultCrossChainTest is BaseTest {
         // Vault wants WETH on destination chain
         ReusableVaultParams memory params = ReusableVaultParams({
             toChainId: block.chainid,
-            userId: USER_ID,
+            accountId: ACCOUNT_ID,
             toToken: weth,
             toAddress: RECIPIENT,
             refundAddress: REFUND_ADDR,

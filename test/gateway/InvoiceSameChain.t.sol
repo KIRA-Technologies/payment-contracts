@@ -76,7 +76,7 @@ contract InvoiceSameChainTest is BaseTest {
         vm.prank(RELAYER);
         vm.expectEmit(true, true, true, true);
         emit IKiraPayGateway.InvoiceLifecycleUpdated(
-            invoiceHash, PaymentLifecycleStage.PROCESSED_SAME_CHAIN, USER_ID, true
+            invoiceHash, PaymentLifecycleStage.PROCESSED_SAME_CHAIN, ACCOUNT_ID, true
         );
         gateway.processInvoice(
             invoice, _defaultProcessInvoiceParams(usdc, _invoiceAttestation(invoice, block.timestamp + 365 days))
@@ -106,7 +106,7 @@ contract InvoiceSameChainTest is BaseTest {
         uint256 toAmount = 1 ether;
         Invoice memory invoice = Invoice({
             toChainId: block.chainid,
-            userId: USER_ID,
+            accountId: ACCOUNT_ID,
             recipientAddress: RECIPIENT,
             toToken: IERC20(address(0)),
             toAmount: toAmount,
@@ -246,7 +246,7 @@ contract InvoiceSameChainTest is BaseTest {
 
         Invoice memory invoice = Invoice({
             toChainId: block.chainid,
-            userId: USER_ID,
+            accountId: ACCOUNT_ID,
             recipientAddress: RECIPIENT,
             toToken: usdc,
             toAmount: toAmount,
@@ -501,7 +501,9 @@ contract InvoiceSameChainTest is BaseTest {
 
         vm.prank(RELAYER);
         vm.expectEmit(true, true, true, false);
-        emit IKiraPayGateway.InvoiceLifecycleUpdated(invoiceHash, PaymentLifecycleStage.FAST_FINISHED, USER_ID, false);
+        emit IKiraPayGateway.InvoiceLifecycleUpdated(
+            invoiceHash, PaymentLifecycleStage.FAST_FINISHED, ACCOUNT_ID, false
+        );
         gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
 
         // Recipient received payment from relayer
@@ -583,7 +585,7 @@ contract InvoiceSameChainTest is BaseTest {
 
         vm.prank(RELAYER);
         vm.expectEmit(true, true, true, false);
-        emit IKiraPayGateway.InvoiceLifecycleUpdated(invoiceHash, PaymentLifecycleStage.CLAIMED, USER_ID, false);
+        emit IKiraPayGateway.InvoiceLifecycleUpdated(invoiceHash, PaymentLifecycleStage.CLAIMED, ACCOUNT_ID, false);
         gateway.claimInvoice(
             invoice,
             ClaimInvoiceParams({
@@ -636,7 +638,7 @@ contract InvoiceSameChainTest is BaseTest {
         // Invoice wants 1 WETH (expressed in WETH's 18-decimal units)
         Invoice memory invoice = Invoice({
             toChainId: block.chainid,
-            userId: USER_ID,
+            accountId: ACCOUNT_ID,
             recipientAddress: RECIPIENT,
             toToken: weth,
             toAmount: swapAmountOut,
@@ -677,7 +679,7 @@ contract InvoiceSameChainTest is BaseTest {
 
         Invoice memory invoice = Invoice({
             toChainId: block.chainid,
-            userId: USER_ID,
+            accountId: ACCOUNT_ID,
             recipientAddress: RECIPIENT,
             toToken: weth,
             toAmount: swapAmountOut,
@@ -842,7 +844,7 @@ contract InvoiceSameChainTest is BaseTest {
     function test_refundInvoice_success_eth() public {
         Invoice memory invoice = Invoice({
             toChainId: block.chainid,
-            userId: USER_ID,
+            accountId: ACCOUNT_ID,
             recipientAddress: RECIPIENT,
             toToken: IERC20(address(0)),
             toAmount: 1 ether,
@@ -1045,7 +1047,7 @@ contract InvoiceSameChainTest is BaseTest {
 
     function _setFeeConfig(uint16 baseBps, uint16 routedBps) internal {
         vm.prank(OWNER);
-        feeManager.setUserFeeConfig(USER_ID, baseBps, routedBps);
+        feeManager.setAccountFeeConfig(ACCOUNT_ID, baseBps, routedBps);
     }
 
     /// @dev Isolated to avoid stack-too-deep when calling processInvoice with swap params inline.

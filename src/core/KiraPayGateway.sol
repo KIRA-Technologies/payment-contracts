@@ -9,7 +9,7 @@ import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 
 import {IKiraBridger} from "../interfaces/IKiraBridger.sol";
 import {IKiraPayGateway, InvoiceState, PaymentLifecycleStage} from "../interfaces/IKiraPayGateway.sol";
-import {IKiraUserRegistry} from "../interfaces/IKiraUserRegistry.sol";
+import {IKiraAccountRegistry} from "../interfaces/IKiraAccountRegistry.sol";
 import {IKiraPayPricer} from "../interfaces/IKiraPayPricer.sol";
 import {IProtocolFeeManager} from "../interfaces/IProtocolFeeManager.sol";
 import {IKiraSwapExecutor} from "../interfaces/IKiraSwapExecutor.sol";
@@ -59,7 +59,7 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
 
     /// @notice KiraBridgeLanding implementation deployed at construction.
     ///         All landing clones share this bytecode; each clone is bound to this gateway via
-    ///         `KiraBridgeLanding.GATEWAY` set in that implementation’s constructor.
+    ///         `KiraBridgeLanding.GATEWAY` set in that implementation's constructor.
     address public immutable BRIDGE_LANDING_IMPL;
 
     // --- Contracts ---
@@ -69,7 +69,7 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
     IKiraReusableVaultFactory private immutable VAULT_FACTORY;
     IKiraBridger private immutable KIRA_BRIDGER;
     IProtocolFeeManager private immutable PROTOCOL_FEE_MANAGER;
-    IKiraUserRegistry private immutable USER_REGISTRY;
+    IKiraAccountRegistry private immutable ACCOUNT_REGISTRY;
 
     /// @notice IKiraPayPricer — validates signed price data.
     IKiraPayPricer public pricer;
@@ -115,15 +115,15 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
     /* ================ Constructor ================ */
 
     /**
-     * @param _owner             Owner that controls infra settings.
-     * @param _executor          KiraSwapExecutor — handles swaps and final-call delivery.
-     * @param _pricer            IKiraPayPricer — validates signed price data.
-     * @param _invoiceFactory    IKiraInvoiceFactory — deploys invoice vault clones.
-     * @param _vaultFactory      IKiraReusableVaultFactory — deploys reusable vault clones.
-     * @param _kiraBridger       IKiraBridger — routes outbound bridge transfers.
-     * @param _userRegistry              Registry used to verify `userId` is active.
+     * @param _owner              Owner that controls infra settings.
+     * @param _executor           KiraSwapExecutor — handles swaps and final-call delivery.
+     * @param _pricer             IKiraPayPricer — validates signed price data.
+     * @param _invoiceFactory     IKiraInvoiceFactory — deploys invoice vault clones.
+     * @param _vaultFactory       IKiraReusableVaultFactory — deploys reusable vault clones.
+     * @param _kiraBridger        IKiraBridger — routes outbound bridge transfers.
+     * @param _accountRegistry    Registry used to verify `accountId` is active.
      * @param _attestationSigner  Signs EIP-712 attestations.
-     * @param _defaultSlippageBps        Default maximum slippage in basis points.
+     * @param _defaultSlippageBps Default maximum slippage in basis points.
      */
     constructor(
         address _owner,
@@ -133,7 +133,7 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         IKiraReusableVaultFactory _vaultFactory,
         IKiraBridger _kiraBridger,
         IProtocolFeeManager _protocolFeeManager,
-        IKiraUserRegistry _userRegistry,
+        IKiraAccountRegistry _accountRegistry,
         address _attestationSigner,
         uint256 _defaultSlippageBps
     ) EIP712("KiraPayGateway", "1") Ownable(_owner) {
@@ -142,7 +142,7 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         require(address(_invoiceFactory) != address(0), InvalidRecipient());
         require(address(_vaultFactory) != address(0), InvalidRecipient());
         require(address(_kiraBridger) != address(0), InvalidRecipient());
-        require(address(_userRegistry) != address(0), ZeroUserRegistry());
+        require(address(_accountRegistry) != address(0), ZeroAccountRegistry());
         require(_attestationSigner != address(0), ZeroAttestationSigner());
         require(_defaultSlippageBps <= 10_000, SlippageTooHigh());
 
@@ -154,7 +154,7 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         VAULT_FACTORY = _vaultFactory;
         KIRA_BRIDGER = _kiraBridger;
         PROTOCOL_FEE_MANAGER = _protocolFeeManager;
-        USER_REGISTRY = _userRegistry;
+        ACCOUNT_REGISTRY = _accountRegistry;
         pricer = _pricer;
         attestationSigner = _attestationSigner;
         defaultSlippageBps = _defaultSlippageBps;
@@ -255,8 +255,8 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         return PROTOCOL_FEE_MANAGER;
     }
 
-    function userRegistry() external view returns (IKiraUserRegistry) {
-        return USER_REGISTRY;
+    function accountRegistry() external view returns (IKiraAccountRegistry) {
+        return ACCOUNT_REGISTRY;
     }
 
     /* ================ Invoice flow ================ */
@@ -338,7 +338,7 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         emit InvoiceLifecycleUpdated(
             invoiceHash,
             isSameChain ? PaymentLifecycleStage.PROCESSED_SAME_CHAIN : PaymentLifecycleStage.PROCESSED_CROSS_CHAIN,
-            invoice.userId,
+            invoice.accountId,
             finalCallSuccess
         );
     }
@@ -365,12 +365,14 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         KiraGatewayLib.GatewayConfig memory cfg = _gatewayCfg();
 
         // Collect the protocol fee.
-        uint256 netAmount = cfg.collectFeeFromGateway(invoice.toToken, invoice.toAmount, true, invoice.userId);
+        uint256 netAmount = cfg.collectFeeFromGateway(invoice.toToken, invoice.toAmount, true, invoice.accountId);
 
         // Deliver the funds to the recipient or to the payment handler.
         bool finalCallSuccess = cfg.deliver(invoice.toToken, invoice.recipientAddress, invoice.finalCallData, netAmount);
 
-        emit InvoiceLifecycleUpdated(invoiceHash, PaymentLifecycleStage.FAST_FINISHED, invoice.userId, finalCallSuccess);
+        emit InvoiceLifecycleUpdated(
+            invoiceHash, PaymentLifecycleStage.FAST_FINISHED, invoice.accountId, finalCallSuccess
+        );
     }
 
     /// @inheritdoc IKiraPayGateway
@@ -418,7 +420,7 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
             TokenUtils.transfer(claimParams.bridgeTokenOut.token, payable(invoice.refundAddress), surplus);
         }
 
-        emit InvoiceLifecycleUpdated(invoiceHash, PaymentLifecycleStage.CLAIMED, invoice.userId, finalCallSuccess);
+        emit InvoiceLifecycleUpdated(invoiceHash, PaymentLifecycleStage.CLAIMED, invoice.accountId, finalCallSuccess);
     }
 
     /// @inheritdoc IKiraPayGateway
@@ -445,7 +447,7 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         // Sweep the tokens from the invoice vault.
         _createAndSweepInvoice(invoice, token, payable(invoice.refundAddress));
 
-        emit InvoiceLifecycleUpdated(invoiceHash, PaymentLifecycleStage.REFUNDED, invoice.userId, false);
+        emit InvoiceLifecycleUpdated(invoiceHash, PaymentLifecycleStage.REFUNDED, invoice.accountId, false);
     }
 
     /* ================ Vault flow ================ */
@@ -541,7 +543,7 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
                 ? PaymentLifecycleStage.PROCESSED_SAME_CHAIN
                 : PaymentLifecycleStage.PROCESSED_CROSS_CHAIN,
             bytes32(uint256(uint160(landingAddr))),
-            vaultParams.userId,
+            vaultParams.accountId,
             finalCallSuccess
         );
     }
@@ -586,8 +588,9 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         TokenUtils.transferFrom(vaultParams.toToken, msg.sender, address(this), fastFinishParams.amountToDeliver);
 
         // Collect the protocol fee.
-        uint256 netAmount =
-            cfg.collectFeeFromGateway(vaultParams.toToken, fastFinishParams.amountToDeliver, true, vaultParams.userId);
+        uint256 netAmount = cfg.collectFeeFromGateway(
+            vaultParams.toToken, fastFinishParams.amountToDeliver, true, vaultParams.accountId
+        );
 
         // Deliver the funds to the recipient or to the payment handler.
         bool finalCallSuccess =
@@ -597,7 +600,7 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
             bytes32(uint256(uint160(landing.vaultAddr))),
             PaymentLifecycleStage.FAST_FINISHED,
             bytes32(uint256(uint160(landingAddr))),
-            vaultParams.userId,
+            vaultParams.accountId,
             finalCallSuccess
         );
     }
@@ -645,7 +648,7 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
             bytes32(uint256(uint160(landing.vaultAddr))),
             PaymentLifecycleStage.CLAIMED,
             bytes32(uint256(uint160(landingAddr))),
-            vaultParams.userId,
+            vaultParams.accountId,
             finalCallSuccess
         );
     }
@@ -667,7 +670,7 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         }
 
         emit VaultLifecycleUpdated(
-            bytes32(uint256(uint160(vaultAddr))), PaymentLifecycleStage.REFUNDED, bytes32(0), params.userId, false
+            bytes32(uint256(uint160(vaultAddr))), PaymentLifecycleStage.REFUNDED, bytes32(0), params.accountId, false
         );
     }
 
@@ -724,7 +727,7 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
     /* ================ Internal functions ================ */
 
     /**
-     * @notice Relayer invoice paths: EIP-712 attestation, active `userId`, then basic invoice field checks.
+     * @notice Relayer invoice paths: EIP-712 attestation, active `accountId`, then basic invoice field checks.
      * @dev Runs before other business logic so relayers cannot settle unsigned invoices.
      */
     function _validateInvoiceAttestation(Invoice calldata invoice, bytes calldata attestation)
@@ -735,17 +738,17 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         KiraGatewayLib.validateInvoice(invoice);
         invoiceHash = _hashInvoice(invoice);
         (uint256 validBefore, bytes memory sig) = abi.decode(attestation, (uint256, bytes));
-        _verifyAttestation(INVOICE_ATTESTATION_TYPEHASH, invoiceHash, invoice.userId, validBefore, sig);
+        _verifyAttestation(INVOICE_ATTESTATION_TYPEHASH, invoiceHash, invoice.accountId, validBefore, sig);
     }
 
     /**
-     * @notice Relayer vault paths: EIP-712 attestation, active `userId`, then basic vault field checks.
+     * @notice Relayer vault paths: EIP-712 attestation, active `accountId`, then basic vault field checks.
      * @dev Runs before other business logic so relayers cannot settle unsigned vault params.
      */
     function _validateVaultAttestation(ReusableVaultParams calldata params, bytes calldata attestation) internal view {
         KiraGatewayLib.validateVaultParams(params);
         (uint256 validBefore, bytes memory sig) = abi.decode(attestation, (uint256, bytes));
-        _verifyAttestation(VAULT_ATTESTATION_TYPEHASH, _hashVaultParams(params), params.userId, validBefore, sig);
+        _verifyAttestation(VAULT_ATTESTATION_TYPEHASH, _hashVaultParams(params), params.accountId, validBefore, sig);
     }
 
     /// @notice Hash the invoice.
@@ -771,7 +774,7 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
     function _verifyAttestation(
         bytes32 typeHash,
         bytes32 entityHash,
-        bytes32 userId,
+        bytes32 accountId,
         uint256 validBefore,
         bytes memory sig
     ) private view {
@@ -786,7 +789,7 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
             structHash := keccak256(ptr, 0x60)
         }
         bytes32 digest = _hashTypedDataV4(structHash);
-        KiraGatewayLib.verifyAttestation(digest, sig, attestationSigner, USER_REGISTRY, userId);
+        KiraGatewayLib.verifyAttestation(digest, sig, attestationSigner, ACCOUNT_REGISTRY, accountId);
     }
 
     /// @notice Snapshot of executor, pricer, bridger, and slippage for `KiraGatewayLib` helpers.

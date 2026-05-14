@@ -16,7 +16,7 @@ import {KiraReusableVaultFactory} from "../../src/core/KiraReusableVaultFactory.
 import {KiraBridger} from "../../src/core/KiraBridger.sol";
 import {KiraAcrossBridger} from "../../src/core/KiraAcrossBridger.sol";
 import {ProtocolFeeManager} from "../../src/core/ProtocolFeeManager.sol";
-import {KiraUserRegistry} from "../../src/core/KiraUserRegistry.sol";
+import {KiraAccountRegistry} from "../../src/core/KiraAccountRegistry.sol";
 
 import {IProtocolFeeManager} from "../../src/interfaces/IProtocolFeeManager.sol";
 import {IKiraBridger} from "../../src/interfaces/IKiraBridger.sol";
@@ -132,8 +132,8 @@ abstract contract BaseTest is Test {
     address internal constant FEE_COLLECTOR = address(0x0006);
     address internal constant GUARDIAN = address(0x0007);
 
-    /// @notice Merchant user id used in tests for `Invoice.userId` / `ReusableVaultParams.userId` and fee config.
-    bytes32 internal constant USER_ID = bytes32(uint256(1));
+    /// @notice Merchant account id used in tests for `Invoice.accountId` / `ReusableVaultParams.accountId` and fee config.
+    bytes32 internal constant ACCOUNT_ID = bytes32(uint256(1));
 
     // Destination chain for cross-chain tests (different from block.chainid which defaults to 8453).
     // NOTE: in fork mode use activeDstChainId instead — on a Base fork this constant equals block.chainid.
@@ -148,7 +148,7 @@ abstract contract BaseTest is Test {
     KiraReusableVaultFactory internal vaultFactory;
     KiraBridger internal kiraBridger;
     ProtocolFeeManager internal feeManager;
-    KiraUserRegistry internal userRegistry;
+    KiraAccountRegistry internal accountRegistry;
 
     /* ================ Mocks ================ */
 
@@ -309,11 +309,11 @@ abstract contract BaseTest is Test {
         uint256 deployerNonce = vm.getNonce(address(this));
         feeManager = new ProtocolFeeManager(OWNER, FEE_COLLECTOR);
         {
-            KiraUserRegistry registryImpl = new KiraUserRegistry();
+            KiraAccountRegistry registryImpl = new KiraAccountRegistry();
             bytes memory initData =
-                abi.encodeCall(KiraUserRegistry.initialize, (OWNER, IProtocolFeeManager(address(feeManager))));
+                abi.encodeCall(KiraAccountRegistry.initialize, (OWNER, IProtocolFeeManager(address(feeManager))));
             ERC1967Proxy registryProxy = new ERC1967Proxy(address(registryImpl), initData);
-            userRegistry = KiraUserRegistry(address(registryProxy));
+            accountRegistry = KiraAccountRegistry(address(registryProxy));
         }
         address predictedGateway = vm.computeCreateAddress(address(this), deployerNonce + 8);
 
@@ -330,15 +330,15 @@ abstract contract BaseTest is Test {
             vaultFactory,
             kiraBridger,
             feeManager,
-            userRegistry,
+            accountRegistry,
             attestationSignerAddr,
             DEFAULT_SLIPPAGE_BPS
         );
         assertEq(address(gateway), predictedGateway, "Gateway address prediction mismatch");
 
         vm.startPrank(OWNER);
-        feeManager.setRegistrar(address(userRegistry));
-        userRegistry.addUser(USER_ID, PAYER, RECIPIENT, address(usdc), block.chainid, 0, 0);
+        feeManager.setRegistrar(address(accountRegistry));
+        accountRegistry.addAccount(ACCOUNT_ID, PAYER, RECIPIENT, address(usdc), block.chainid, 0, 0);
         vm.stopPrank();
     }
 
@@ -444,7 +444,7 @@ abstract contract BaseTest is Test {
     function _makeInvoice(IERC20 toToken, uint256 toAmount) internal view returns (Invoice memory) {
         return Invoice({
             toChainId: block.chainid,
-            userId: USER_ID,
+            accountId: ACCOUNT_ID,
             recipientAddress: RECIPIENT,
             toToken: toToken,
             toAmount: toAmount,
@@ -460,7 +460,7 @@ abstract contract BaseTest is Test {
     function _makeCrossChainInvoice(IERC20 toToken, uint256 toAmount) internal view returns (Invoice memory) {
         return Invoice({
             toChainId: activeDstChainId,
-            userId: USER_ID,
+            accountId: ACCOUNT_ID,
             recipientAddress: RECIPIENT,
             toToken: toToken,
             toAmount: toAmount,
@@ -475,7 +475,7 @@ abstract contract BaseTest is Test {
     function _makeExpiredInvoice(IERC20 toToken, uint256 toAmount) internal pure returns (Invoice memory) {
         return Invoice({
             toChainId: 1,
-            userId: USER_ID,
+            accountId: ACCOUNT_ID,
             recipientAddress: RECIPIENT,
             toToken: toToken,
             toAmount: toAmount,
@@ -511,7 +511,7 @@ abstract contract BaseTest is Test {
     function _makeVaultParams(IERC20 toToken) internal view returns (ReusableVaultParams memory) {
         return ReusableVaultParams({
             toChainId: block.chainid,
-            userId: USER_ID,
+            accountId: ACCOUNT_ID,
             toToken: toToken,
             toAddress: RECIPIENT,
             refundAddress: REFUND_ADDR,
@@ -525,7 +525,7 @@ abstract contract BaseTest is Test {
     function _makeCrossChainVaultParams(IERC20 toToken) internal view returns (ReusableVaultParams memory) {
         return ReusableVaultParams({
             toChainId: activeDstChainId,
-            userId: USER_ID,
+            accountId: ACCOUNT_ID,
             toToken: toToken,
             toAddress: RECIPIENT,
             refundAddress: REFUND_ADDR,
@@ -538,7 +538,7 @@ abstract contract BaseTest is Test {
     function _makeExpiredVaultParams(IERC20 toToken) internal pure returns (ReusableVaultParams memory) {
         return ReusableVaultParams({
             toChainId: 1,
-            userId: USER_ID,
+            accountId: ACCOUNT_ID,
             toToken: toToken,
             toAddress: RECIPIENT,
             refundAddress: REFUND_ADDR,

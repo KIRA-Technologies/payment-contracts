@@ -110,7 +110,7 @@ contract InvoiceFlowIntegrationTest is IntegrationBaseTest {
         bytes memory handlerCalldata = abi.encodeCall(MockPaymentHandler.handleERC20, (usdc, toAmount, ""));
         Invoice memory invoice = Invoice({
             toChainId: block.chainid,
-            userId: USER_ID,
+            accountId: ACCOUNT_ID,
             recipientAddress: RECIPIENT,
             toToken: usdc,
             toAmount: toAmount,

@@ -74,7 +74,7 @@ contract InvoiceAcrossIntegrationTest is IntegrationBaseTest {
         // The actual bridge output token sent to SpokePool remains USDC_ON_ETH.
         Invoice memory invoice = Invoice({
             toChainId: activeDstChainId,
-            userId: USER_ID,
+            accountId: ACCOUNT_ID,
             recipientAddress: RECIPIENT,
             toToken: usdc,
             toAmount: q.bridgeOutAmount,
@@ -160,7 +160,7 @@ contract InvoiceAcrossIntegrationTest is IntegrationBaseTest {
         // Use WETH_ON_BASE as destination stand-in on a Base fork.
         Invoice memory invoice = Invoice({
             toChainId: activeDstChainId,
-            userId: USER_ID,
+            accountId: ACCOUNT_ID,
             recipientAddress: RECIPIENT,
             toToken: weth,
             toAmount: q.wethOutAmount,

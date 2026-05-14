@@ -9,7 +9,7 @@ import {IKiraBridger} from "../interfaces/IKiraBridger.sol";
 import {IKiraPayGateway} from "../interfaces/IKiraPayGateway.sol";
 import {IKiraPayPricer, PriceData} from "../interfaces/IKiraPayPricer.sol";
 import {IKiraSwapExecutor} from "../interfaces/IKiraSwapExecutor.sol";
-import {IKiraUserRegistry} from "../interfaces/IKiraUserRegistry.sol";
+import {IKiraAccountRegistry} from "../interfaces/IKiraAccountRegistry.sol";
 import {IProtocolFeeManager} from "../interfaces/IProtocolFeeManager.sol";
 import {SwapMath} from "./SwapMath.sol";
 import {TokenAmount, TokenUtils} from "./TokenUtils.sol";
@@ -99,7 +99,7 @@ library KiraGatewayLib {
             IKiraPayGateway.TokenMismatch()
         );
 
-        bytes32 userId = invoice.userId;
+        bytes32 accountId = invoice.accountId;
 
         // Get the delivery target (either the fast finisher or the recipient address) and call data.
         address deliveryTarget = params.fastFinisher != address(0) ? params.fastFinisher : invoice.recipientAddress;
@@ -126,7 +126,7 @@ library KiraGatewayLib {
                 callData,
                 true,
                 collectFee,
-                userId
+                accountId
             );
 
             // Set the payment token consumed.
@@ -137,7 +137,7 @@ library KiraGatewayLib {
             // Collect the protocol fee if no fast finisher.
             uint256 netAmount = invoice.toAmount;
             if (params.fastFinisher == address(0)) {
-                netAmount = collectFeeFromGateway(cfg, invoice.toToken, invoice.toAmount, false, userId);
+                netAmount = collectFeeFromGateway(cfg, invoice.toToken, invoice.toAmount, false, accountId);
             }
 
             // Deliver the funds to the recipient or to the payment handler.
@@ -234,7 +234,7 @@ library KiraGatewayLib {
         SwapRoute calldata swapRoute
     ) public returns (uint256 paymentTokenConsumed, bool finalCallSuccess) {
         address recipient = invoice.recipientAddress;
-        bytes32 userId = invoice.userId;
+        bytes32 accountId = invoice.accountId;
         bytes memory finalCallData = invoice.finalCallData;
 
         if (params.fastFinisher != address(0)) {
@@ -267,7 +267,7 @@ library KiraGatewayLib {
                 finalCallData,
                 true,
                 true,
-                userId
+                accountId
             );
 
             // Set the payment token consumed.
@@ -279,7 +279,7 @@ library KiraGatewayLib {
             require(address(params.bridgeTokenOut.token) == address(invoice.toToken), IKiraPayGateway.TokenMismatch());
 
             // Collect the protocol fee.
-            uint256 netAmount = collectFeeFromGateway(cfg, invoice.toToken, invoice.toAmount, true, userId);
+            uint256 netAmount = collectFeeFromGateway(cfg, invoice.toToken, invoice.toAmount, true, accountId);
 
             // Deliver the funds to the recipient or to the payment handler.
             finalCallSuccess = deliver(cfg, invoice.toToken, recipient, finalCallData, netAmount);
@@ -337,7 +337,7 @@ library KiraGatewayLib {
                 callData,
                 false,
                 processParams.fastFinisher == address(0),
-                params.userId
+                params.accountId
             );
         } else {
             // ---- No swap ------//
@@ -346,7 +346,7 @@ library KiraGatewayLib {
             uint256 netAmount = processParams.availableAmount;
             if (processParams.fastFinisher == address(0)) {
                 netAmount =
-                    collectFeeFromGateway(cfg, params.toToken, processParams.availableAmount, false, params.userId);
+                    collectFeeFromGateway(cfg, params.toToken, processParams.availableAmount, false, params.accountId);
             }
 
             // Deliver the funds to the recipient or to the payment handler.
@@ -446,7 +446,7 @@ library KiraGatewayLib {
     ) public returns (bool finalCallSuccess) {
         address recipient = params.toAddress;
         bytes memory finalCallData = params.finalCallData;
-        bytes32 userId = params.userId;
+        bytes32 accountId = params.accountId;
 
         if (fastFinisher != address(0)) {
             // ---- Vault fast-finished ------//
@@ -475,7 +475,7 @@ library KiraGatewayLib {
                 finalCallData,
                 false,
                 true,
-                userId
+                accountId
             );
         } else {
             // ---- No fast finisher, no swap ------//
@@ -484,7 +484,7 @@ library KiraGatewayLib {
             require(address(deliverToken) == address(params.toToken), IKiraPayGateway.TokenMismatch());
 
             // Collect the protocol fee.
-            uint256 netAmount = collectFeeFromGateway(cfg, params.toToken, bridgedAmount, true, userId);
+            uint256 netAmount = collectFeeFromGateway(cfg, params.toToken, bridgedAmount, true, accountId);
 
             // Deliver the funds to the recipient or to the payment handler.
             finalCallSuccess = deliver(cfg, params.toToken, recipient, finalCallData, netAmount);
@@ -558,11 +558,11 @@ library KiraGatewayLib {
         IERC20 token,
         uint256 amountBeforeFee,
         bool isRouted,
-        bytes32 userId
+        bytes32 accountId
     ) internal returns (uint256 netAmount) {
         netAmount = amountBeforeFee;
         if (address(cfg.feeManager) == address(0)) return netAmount;
-        uint256 fee = cfg.feeManager.computeFee(amountBeforeFee, isRouted, userId);
+        uint256 fee = cfg.feeManager.computeFee(amountBeforeFee, isRouted, accountId);
         if (fee == 0) return netAmount;
         TokenUtils.transfer(token, payable(address(cfg.feeManager)), fee);
         netAmount = amountBeforeFee - fee;
@@ -608,17 +608,17 @@ library KiraGatewayLib {
 
     /* ================ Attestation verification ================ */
 
-    /// @notice Verifies an EIP-712 attestation signature and checks the user is active.
+    /// @notice Verifies an EIP-712 attestation signature and checks the account is active.
     function verifyAttestation(
         bytes32 digest,
         bytes memory sig,
         address expectedSigner,
-        IKiraUserRegistry userRegistry,
-        bytes32 userId
+        IKiraAccountRegistry accountRegistry,
+        bytes32 accountId
     ) public view {
         address recovered = ECDSA.recover(digest, sig);
         require(recovered == expectedSigner, IKiraPayGateway.InvalidAttestation());
-        require(userRegistry.isActive(userId), IKiraPayGateway.UserNotActive());
+        require(accountRegistry.isActive(accountId), IKiraPayGateway.AccountNotActive());
     }
 
     /* ================ Private functions ================ */
@@ -635,7 +635,7 @@ library KiraGatewayLib {
         bytes memory finalCallData,
         bool isInvoice,
         bool collectFee,
-        bytes32 userId
+        bytes32 accountId
     ) private returns (uint256 amountProcessed, bool finalCallSuccess) {
         // Sanity checks.
         require(cfg.pricer.validatePrice(sellPrice), IKiraPayGateway.InvalidPrice());
@@ -657,7 +657,7 @@ library KiraGatewayLib {
                     finalCallData: finalCallData,
                     isInvoice: isInvoice,
                     collectFee: collectFee,
-                    userId: userId
+                    accountId: accountId
                 })
             );
     }

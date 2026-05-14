@@ -11,8 +11,8 @@ import {TokenUtils} from "../libraries/TokenUtils.sol";
  * @author KIRA Technologies Limited
  * @notice Manages protocol fee rates, computation, and collection.
  *
- * Fee rates are set per userId by the owner or the authorised registrar
- * (KiraUserRegistry). A single global collector receives all accrued fees.
+ * Fee rates are set per accountId by the owner or the authorised registrar
+ * (KiraAccountRegistry). A single global collector receives all accrued fees.
  *
  * Fee tokens must be transferred to this contract before calling `collectFees`;
  * the function then forwards them to the collector.
@@ -28,11 +28,11 @@ contract ProtocolFeeManager is IProtocolFeeManager, Ownable {
     /// @notice Global fee collector. address(0) means fees are disabled.
     address private _collector;
 
-    /// @notice Address authorised to call setUserFeeConfig (expected: KiraUserRegistry).
+    /// @notice Address authorised to call setAccountFeeConfig (expected: KiraAccountRegistry).
     address public registrar;
 
-    /// @notice Per-merchant fee configurations keyed by user id.
-    mapping(bytes32 => FeeConfig) private _userFeeConfigs;
+    /// @notice Per-account fee configurations keyed by account id.
+    mapping(bytes32 => FeeConfig) private _accountFeeConfigs;
 
     /* ================ Constructor ================ */
 
@@ -53,14 +53,14 @@ contract ProtocolFeeManager is IProtocolFeeManager, Ownable {
     }
 
     /// @inheritdoc IProtocolFeeManager
-    function getUserFeeConfig(bytes32 userId) external view returns (FeeConfig memory) {
-        return _userFeeConfigs[userId];
+    function getAccountFeeConfig(bytes32 accountId) external view returns (FeeConfig memory) {
+        return _accountFeeConfigs[accountId];
     }
 
     /// @inheritdoc IProtocolFeeManager
-    function computeFee(uint256 grossAmount, bool isRouted, bytes32 userId) public view returns (uint256 fee) {
+    function computeFee(uint256 grossAmount, bool isRouted, bytes32 accountId) public view returns (uint256 fee) {
         if (_collector == address(0)) return 0;
-        FeeConfig memory fc = _userFeeConfigs[userId];
+        FeeConfig memory fc = _accountFeeConfigs[accountId];
         uint256 effectiveBps = isRouted ? fc.routedFeeBps : fc.baseFeeBps;
         if (effectiveBps == 0) return 0;
         fee = (grossAmount * effectiveBps) / 10_000;
@@ -98,12 +98,12 @@ contract ProtocolFeeManager is IProtocolFeeManager, Ownable {
     }
 
     /// @inheritdoc IProtocolFeeManager
-    function setUserFeeConfig(bytes32 userId, uint16 baseFeeBps, uint16 routedFeeBps) external {
+    function setAccountFeeConfig(bytes32 accountId, uint16 baseFeeBps, uint16 routedFeeBps) external {
         require(msg.sender == owner() || msg.sender == registrar, NotAuthorized());
         require(baseFeeBps <= _MAX_FEE_BPS, FeeTooHigh());
         require(routedFeeBps <= _MAX_FEE_BPS, FeeTooHigh());
-        _userFeeConfigs[userId] = FeeConfig({baseFeeBps: baseFeeBps, routedFeeBps: routedFeeBps});
-        emit UserFeeConfigSet(userId, baseFeeBps, routedFeeBps);
+        _accountFeeConfigs[accountId] = FeeConfig({baseFeeBps: baseFeeBps, routedFeeBps: routedFeeBps});
+        emit AccountFeeConfigSet(accountId, baseFeeBps, routedFeeBps);
     }
 
     /* ================ Receive ================ */

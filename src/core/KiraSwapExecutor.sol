@@ -127,7 +127,7 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
             uint256 feeCollected;
             // If the fee collection is enabled, collect the fee from the executor.
             if (params.collectFee) {
-                feeCollected = _collectFeeFromExecutor(params.route.tokenOut, amountToProcess, params.userId);
+                feeCollected = _collectFeeFromExecutor(params.route.tokenOut, amountToProcess, params.accountId);
                 amountToProcess -= feeCollected;
             }
 
@@ -157,7 +157,7 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
             amountToProcess = balanceAfter;
             // Get the fee collected from the executor.
             if (params.collectFee) {
-                amountToProcess -= _collectFeeFromExecutor(params.route.tokenOut, amountToProcess, params.userId);
+                amountToProcess -= _collectFeeFromExecutor(params.route.tokenOut, amountToProcess, params.accountId);
             }
 
             if (params.finalCallData.length > 0) {
@@ -211,9 +211,12 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
     }
 
     /// @notice Collects the protocol fee from the executor.
-    function _collectFeeFromExecutor(IERC20 token, uint256 baseAmount, bytes32 userId) internal returns (uint256 fee) {
+    function _collectFeeFromExecutor(IERC20 token, uint256 baseAmount, bytes32 accountId)
+        internal
+        returns (uint256 fee)
+    {
         if (address(PROTOCOL_FEE_MANAGER) == address(0)) return 0;
-        fee = PROTOCOL_FEE_MANAGER.computeFee(baseAmount, true, userId);
+        fee = PROTOCOL_FEE_MANAGER.computeFee(baseAmount, true, accountId);
         if (fee == 0) return 0;
         TokenUtils.transfer(token, payable(address(PROTOCOL_FEE_MANAGER)), fee);
     }

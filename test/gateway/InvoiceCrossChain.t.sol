@@ -53,7 +53,7 @@ contract InvoiceCrossChainTest is BaseTest {
         vm.prank(RELAYER);
         vm.expectEmit(true, true, true, true);
         emit IKiraPayGateway.InvoiceLifecycleUpdated(
-            invoiceHash, PaymentLifecycleStage.PROCESSED_CROSS_CHAIN, USER_ID, true
+            invoiceHash, PaymentLifecycleStage.PROCESSED_CROSS_CHAIN, ACCOUNT_ID, true
         );
         gateway.processInvoice(
             invoice,
@@ -469,7 +469,7 @@ contract InvoiceCrossChainTest is BaseTest {
 
         Invoice memory invoice = Invoice({
             toChainId: block.chainid,
-            userId: USER_ID,
+            accountId: ACCOUNT_ID,
             recipientAddress: RECIPIENT,
             toToken: weth,
             toAmount: wethAmount,

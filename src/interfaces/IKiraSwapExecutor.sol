@@ -29,7 +29,7 @@ interface IKiraSwapExecutor {
         bytes finalCallData;
         bool isInvoice;
         bool collectFee;
-        bytes32 userId;
+        bytes32 accountId;
     }
 
     /* ================ Errors ================ */

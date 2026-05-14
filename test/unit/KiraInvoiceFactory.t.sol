@@ -16,7 +16,7 @@ contract KiraInvoiceFactoryTest is Test {
 
     KiraInvoiceFactory internal factory;
     address internal gateway = makeAddr("gateway");
-    bytes32 internal constant _TEST_USER_ID = bytes32(uint256(1));
+    bytes32 internal constant _TEST_ACCOUNT_ID = bytes32(uint256(1));
 
     /* ================ Setup ================ */
 
@@ -135,7 +135,7 @@ contract KiraInvoiceFactoryTest is Test {
 
         Invoice memory invoice = Invoice({
             toChainId: block.chainid,
-            userId: _TEST_USER_ID,
+            accountId: _TEST_ACCOUNT_ID,
             recipientAddress: makeAddr("recipient"),
             toToken: IERC20(makeAddr("token")),
             toAmount: amount,
@@ -156,7 +156,7 @@ contract KiraInvoiceFactoryTest is Test {
     function _makeInvoice(uint256 nonce) internal returns (Invoice memory) {
         return Invoice({
             toChainId: block.chainid,
-            userId: _TEST_USER_ID,
+            accountId: _TEST_ACCOUNT_ID,
             recipientAddress: makeAddr("recipient"),
             toToken: IERC20(makeAddr("token")),
             toAmount: 100e18,

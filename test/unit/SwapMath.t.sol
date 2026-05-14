@@ -32,7 +32,7 @@ contract SwapMathTest is Test {
 
     SwapMathWrapper internal swapMath;
     ProtocolFeeManager internal feeManager;
-    bytes32 internal constant TEST_USER_ID = bytes32(uint256(1));
+    bytes32 internal constant TEST_ACCOUNT_ID = bytes32(uint256(1));
 
     function setUp() public {
         usdc = new MockERC20("USDC", "USDC", 6);
@@ -224,11 +224,11 @@ contract SwapMathTest is Test {
     /// @notice Invoice fee path should match ProtocolFeeManager's exact floor-division formula.
     function testFuzz_invoiceFeeMath(uint128 grossAmount, uint16 feeBps) public {
         vm.assume(feeBps <= 1000); // max 10%
-        feeManager.setUserFeeConfig(TEST_USER_ID, feeBps, feeBps);
+        feeManager.setAccountFeeConfig(TEST_ACCOUNT_ID, feeBps, feeBps);
 
         uint256 gross = uint256(grossAmount);
         uint256 expectedFee = gross * feeBps / 10_000;
-        uint256 actualFee = feeManager.computeFee(gross, false, TEST_USER_ID);
+        uint256 actualFee = feeManager.computeFee(gross, false, TEST_ACCOUNT_ID);
         uint256 netAmount = gross - actualFee;
 
         assertEq(actualFee, expectedFee);
@@ -238,11 +238,11 @@ contract SwapMathTest is Test {
     /// @notice Routed fee path should use routedFeeBps and preserve gross = net + fee.
     function testFuzz_vaultFeeMath(uint128 grossAmount, uint16 feeBps) public {
         vm.assume(feeBps > 0 && feeBps <= 1000);
-        feeManager.setUserFeeConfig(TEST_USER_ID, 0, feeBps);
+        feeManager.setAccountFeeConfig(TEST_ACCOUNT_ID, 0, feeBps);
 
         uint256 gross = grossAmount;
         uint256 expectedFee = gross * feeBps / 10_000;
-        uint256 actualFee = feeManager.computeFee(gross, true, TEST_USER_ID);
+        uint256 actualFee = feeManager.computeFee(gross, true, TEST_ACCOUNT_ID);
         uint256 net = gross - actualFee;
 
         assertEq(actualFee, expectedFee);

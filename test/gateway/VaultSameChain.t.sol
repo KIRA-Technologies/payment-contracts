@@ -26,7 +26,7 @@ contract VaultSameChainTest is BaseTest {
         vm.prank(RELAYER);
         vm.expectEmit(false, false, false, false);
         emit IKiraPayGateway.VaultLifecycleUpdated(
-            bytes32(0), PaymentLifecycleStage.PROCESSED_SAME_CHAIN, bytes32(0), USER_ID, false
+            bytes32(0), PaymentLifecycleStage.PROCESSED_SAME_CHAIN, bytes32(0), ACCOUNT_ID, false
         );
         gateway.processVaultTransfer(
             params,
@@ -95,7 +95,7 @@ contract VaultSameChainTest is BaseTest {
         uint256 paidAmount = 1 ether;
         ReusableVaultParams memory params = ReusableVaultParams({
             toChainId: block.chainid,
-            userId: USER_ID,
+            accountId: ACCOUNT_ID,
             toToken: IERC20(address(0)),
             toAddress: RECIPIENT,
             refundAddress: REFUND_ADDR,
@@ -177,7 +177,7 @@ contract VaultSameChainTest is BaseTest {
 
         ReusableVaultParams memory params = ReusableVaultParams({
             toChainId: block.chainid,
-            userId: USER_ID,
+            accountId: ACCOUNT_ID,
             toToken: weth,
             toAddress: RECIPIENT,
             refundAddress: REFUND_ADDR,
@@ -225,7 +225,7 @@ contract VaultSameChainTest is BaseTest {
 
         ReusableVaultParams memory params = ReusableVaultParams({
             toChainId: block.chainid,
-            userId: USER_ID,
+            accountId: ACCOUNT_ID,
             toToken: weth,
             toAddress: RECIPIENT,
             refundAddress: REFUND_ADDR,
@@ -324,7 +324,7 @@ contract VaultSameChainTest is BaseTest {
 
         ReusableVaultParams memory params = ReusableVaultParams({
             toChainId: block.chainid,
-            userId: USER_ID,
+            accountId: ACCOUNT_ID,
             toToken: usdc,
             toAddress: RECIPIENT,
             refundAddress: REFUND_ADDR,
@@ -608,7 +608,9 @@ contract VaultSameChainTest is BaseTest {
 
         bytes32 vaultId = bytes32(uint256(uint160(vaultAddr)));
         vm.expectEmit(true, true, true, false);
-        emit IKiraPayGateway.VaultLifecycleUpdated(vaultId, PaymentLifecycleStage.REFUNDED, bytes32(0), USER_ID, false);
+        emit IKiraPayGateway.VaultLifecycleUpdated(
+            vaultId, PaymentLifecycleStage.REFUNDED, bytes32(0), ACCOUNT_ID, false
+        );
         gateway.refundVault(params, tokens);
     }
 
@@ -642,7 +644,7 @@ contract VaultSameChainTest is BaseTest {
     function test_processVaultTransfer_sameChain_noSwap_baseFee() public {
         uint16 baseFeeBps = 50; // 0.5%
         vm.prank(OWNER);
-        feeManager.setUserFeeConfig(USER_ID, baseFeeBps, 100);
+        feeManager.setAccountFeeConfig(ACCOUNT_ID, baseFeeBps, 100);
 
         uint256 paidAmount = 1000e6;
         uint256 expectedFee = (paidAmount * baseFeeBps) / 10_000;
@@ -677,7 +679,7 @@ contract VaultSameChainTest is BaseTest {
     function test_processVaultTransfer_sameChain_withSwap_routedFee() public {
         uint16 routedFeeBps = 100; // 1%
         vm.prank(OWNER);
-        feeManager.setUserFeeConfig(USER_ID, 20, routedFeeBps);
+        feeManager.setAccountFeeConfig(ACCOUNT_ID, 20, routedFeeBps);
 
         uint256 paidAmount = 3000e6;
         uint256 swapOut = 1e18;

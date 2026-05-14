@@ -8,7 +8,7 @@ import {IKiraSwapExecutor} from "../../src/interfaces/IKiraSwapExecutor.sol";
 import {IKiraInvoiceFactory} from "../../src/interfaces/IKiraInvoiceFactory.sol";
 import {IKiraReusableVaultFactory} from "../../src/interfaces/IKiraReusableVaultFactory.sol";
 import {IKiraBridger} from "../../src/interfaces/IKiraBridger.sol";
-import {IKiraUserRegistry} from "../../src/interfaces/IKiraUserRegistry.sol";
+import {IKiraAccountRegistry} from "../../src/interfaces/IKiraAccountRegistry.sol";
 import {IKiraPayPricer} from "../../src/interfaces/IKiraPayPricer.sol";
 import {
     Invoice,
@@ -341,16 +341,16 @@ contract GatewayAttestationTest is BaseTest {
         );
     }
 
-    /* ================ Inactive userId ================ */
+    /* ================ Inactive accountId ================ */
 
-    // UserNotActive must be thrown when the invoice's userId is not registered.
+    // AccountNotActive must be thrown when the invoice's accountId is not registered.
     // This ensures unregistered merchants cannot be paid through the gateway.
-    function test_processInvoice_unregisteredUserId_reverts() public {
-        bytes32 unknownUserId = bytes32(uint256(99999));
+    function test_processInvoice_unregisteredAccountId_reverts() public {
+        bytes32 unknownAccountId = bytes32(uint256(99999));
 
         Invoice memory invoice = Invoice({
             toChainId: block.chainid,
-            userId: unknownUserId,
+            accountId: unknownAccountId,
             recipientAddress: RECIPIENT,
             toToken: usdc,
             toAmount: 100e6,
@@ -368,16 +368,16 @@ contract GatewayAttestationTest is BaseTest {
         bytes memory attestation = abi.encode(validBefore, abi.encodePacked(r, s, v));
 
         vm.prank(RELAYER);
-        vm.expectRevert(IKiraPayGateway.UserNotActive.selector);
+        vm.expectRevert(IKiraPayGateway.AccountNotActive.selector);
         gateway.processInvoice(invoice, _defaultProcessInvoiceParams(usdc, attestation));
     }
 
-    function test_processVaultTransfer_unregisteredUserId_reverts() public {
-        bytes32 unknownUserId = bytes32(uint256(99999));
+    function test_processVaultTransfer_unregisteredAccountId_reverts() public {
+        bytes32 unknownAccountId = bytes32(uint256(99999));
 
         ReusableVaultParams memory params = ReusableVaultParams({
             toChainId: block.chainid,
-            userId: unknownUserId,
+            accountId: unknownAccountId,
             toToken: usdc,
             toAddress: RECIPIENT,
             refundAddress: REFUND_ADDR,
@@ -392,7 +392,7 @@ contract GatewayAttestationTest is BaseTest {
         bytes memory attestation = abi.encode(validBefore, abi.encodePacked(r, s, v));
 
         vm.prank(RELAYER);
-        vm.expectRevert(IKiraPayGateway.UserNotActive.selector);
+        vm.expectRevert(IKiraPayGateway.AccountNotActive.selector);
         gateway.processVaultTransfer(
             params,
             ProcessVaultTransferParams({
@@ -434,8 +434,8 @@ contract GatewayAttestationTest is BaseTest {
         assertEq(address(gateway.protocolFeeManager()), address(feeManager));
     }
 
-    function test_userRegistry_returnsCorrectAddress() public view {
-        assertEq(address(gateway.userRegistry()), address(userRegistry));
+    function test_accountRegistry_returnsCorrectAddress() public view {
+        assertEq(address(gateway.accountRegistry()), address(accountRegistry));
     }
 
     /* ================ Attestation digest getters ================ */
@@ -549,7 +549,7 @@ contract GatewayAttestationTest is BaseTest {
             vaultFactory,
             kiraBridger,
             feeManager,
-            userRegistry,
+            accountRegistry,
             attestationSignerAddr,
             DEFAULT_SLIPPAGE_BPS
         );
@@ -565,7 +565,7 @@ contract GatewayAttestationTest is BaseTest {
             vaultFactory,
             kiraBridger,
             feeManager,
-            userRegistry,
+            accountRegistry,
             attestationSignerAddr,
             DEFAULT_SLIPPAGE_BPS
         );
@@ -581,7 +581,7 @@ contract GatewayAttestationTest is BaseTest {
             vaultFactory,
             kiraBridger,
             feeManager,
-            userRegistry,
+            accountRegistry,
             attestationSignerAddr,
             DEFAULT_SLIPPAGE_BPS
         );
@@ -597,7 +597,7 @@ contract GatewayAttestationTest is BaseTest {
             IKiraReusableVaultFactory(address(0)),
             kiraBridger,
             feeManager,
-            userRegistry,
+            accountRegistry,
             attestationSignerAddr,
             DEFAULT_SLIPPAGE_BPS
         );
@@ -613,14 +613,14 @@ contract GatewayAttestationTest is BaseTest {
             vaultFactory,
             IKiraBridger(address(0)),
             feeManager,
-            userRegistry,
+            accountRegistry,
             attestationSignerAddr,
             DEFAULT_SLIPPAGE_BPS
         );
     }
 
-    function test_constructor_zeroUserRegistry_reverts() public {
-        vm.expectRevert(IKiraPayGateway.ZeroUserRegistry.selector);
+    function test_constructor_zeroAccountRegistry_reverts() public {
+        vm.expectRevert(IKiraPayGateway.ZeroAccountRegistry.selector);
         new KiraPayGateway(
             OWNER,
             executor,
@@ -629,7 +629,7 @@ contract GatewayAttestationTest is BaseTest {
             vaultFactory,
             kiraBridger,
             feeManager,
-            IKiraUserRegistry(address(0)),
+            IKiraAccountRegistry(address(0)),
             attestationSignerAddr,
             DEFAULT_SLIPPAGE_BPS
         );
@@ -645,7 +645,7 @@ contract GatewayAttestationTest is BaseTest {
             vaultFactory,
             kiraBridger,
             feeManager,
-            userRegistry,
+            accountRegistry,
             address(0),
             DEFAULT_SLIPPAGE_BPS
         );
@@ -661,7 +661,7 @@ contract GatewayAttestationTest is BaseTest {
             vaultFactory,
             kiraBridger,
             feeManager,
-            userRegistry,
+            accountRegistry,
             attestationSignerAddr,
             10_001
         );

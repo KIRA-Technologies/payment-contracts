@@ -10,8 +10,8 @@ import {TokenAmount} from "./TokenUtils.sol";
  *         via keccak256(abi.encode(invoice)).
  */
 struct Invoice {
-    /// Registered merchant user id — keys protocol fee lookup in `ProtocolFeeManager`.
-    bytes32 userId;
+    /// Registered account id — Account that the invoice is associated with.
+    bytes32 accountId;
     /// Destination chain ID.
     uint256 toChainId;
     /// Recipient's delivery address on the destination chain.
@@ -40,8 +40,8 @@ struct Invoice {
  *         so the vault's CREATE2 address stays stable across upgrades.
  */
 struct ReusableVaultParams {
-    /// Registered merchant user id — keys protocol fee lookup in `ProtocolFeeManager`.
-    bytes32 userId;
+    /// Registered account id — Account that the vault is associated with.
+    bytes32 accountId;
     /// Destination chain ID.
     uint256 toChainId;
     /// Token the recipient wants to receive.

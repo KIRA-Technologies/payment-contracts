@@ -8,7 +8,7 @@ import {IKiraPayPricer} from "./IKiraPayPricer.sol";
 import {IProtocolFeeManager} from "./IProtocolFeeManager.sol";
 import {IKiraReusableVaultFactory} from "./IKiraReusableVaultFactory.sol";
 import {IKiraSwapExecutor} from "./IKiraSwapExecutor.sol";
-import {IKiraUserRegistry} from "./IKiraUserRegistry.sol";
+import {IKiraAccountRegistry} from "./IKiraAccountRegistry.sol";
 import {
     Invoice,
     ProcessInvoiceParams,
@@ -84,9 +84,9 @@ interface IKiraPayGateway {
     error NotPaidAmount();
     error InvalidAttestation();
     error AttestationExpired();
-    error UserNotActive();
+    error AccountNotActive();
     error ZeroAttestationSigner();
-    error ZeroUserRegistry();
+    error ZeroAccountRegistry();
     error LandingVaultMismatch();
 
     /* ================ Events ================ */
@@ -103,11 +103,14 @@ interface IKiraPayGateway {
     /// @param invoiceHash EIP-712 hash identifying the invoice; consistent across all stages.
     /// @param stage       Lifecycle stage. PROCESSED_SAME_CHAIN means same-chain delivery is complete.
     ///                    PROCESSED_CROSS_CHAIN means a bridge transfer was initiated and must be claimed.
-    /// @param userId      user identifier associated with this invoice flow.
+    /// @param accountId   Account identifier associated with this invoice flow.
     /// @param finalCallSuccess See semantics note above.
     /// @dev Can always derive the invoice address from the invoice hash.
     event InvoiceLifecycleUpdated(
-        bytes32 indexed invoiceHash, PaymentLifecycleStage indexed stage, bytes32 indexed userId, bool finalCallSuccess
+        bytes32 indexed invoiceHash,
+        PaymentLifecycleStage indexed stage,
+        bytes32 indexed accountId,
+        bool finalCallSuccess
     );
 
     /// @notice Lifecycle event for reusable-vault flows.
@@ -117,13 +120,13 @@ interface IKiraPayGateway {
     /// @param subflowId Transfer-level ID: bytes32(uint256(uint160(landingAddr))) for
     ///                  PROCESSED_SAME_CHAIN / PROCESSED_CROSS_CHAIN / FAST_FINISHED / CLAIMED.
     ///                  bytes32(0) for REFUNDED (vault-wide operation with no specific transfer).
-    /// @param userId    user identifier associated with this vault flow.
+    /// @param accountId Account identifier associated with this vault flow.
     /// @param finalCallSuccess See semantics note above.
     event VaultLifecycleUpdated(
         bytes32 indexed vaultId,
         PaymentLifecycleStage indexed stage,
         bytes32 indexed subflowId,
-        bytes32 userId,
+        bytes32 accountId,
         bool finalCallSuccess
     );
 
@@ -175,9 +178,9 @@ interface IKiraPayGateway {
     function protocolFeeManager() external view returns (IProtocolFeeManager);
 
     /**
-     * @notice KiraUserRegistry.
+     * @notice KiraAccountRegistry.
      */
-    function userRegistry() external view returns (IKiraUserRegistry);
+    function accountRegistry() external view returns (IKiraAccountRegistry);
 
     /**
      * @notice Address whose EIP-712 signature authorises `Invoice` and reusable-vault settlement.
