@@ -789,7 +789,8 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
             structHash := keccak256(ptr, 0x60)
         }
         bytes32 digest = _hashTypedDataV4(structHash);
-        KiraGatewayLib.verifyAttestation(digest, sig, attestationSigner, ACCOUNT_REGISTRY, accountId);
+        KiraGatewayLib.verifyAttestation(digest, sig, attestationSigner);
+        require(ACCOUNT_REGISTRY.isActive(accountId), AccountNotActive());
     }
 
     /// @notice Snapshot of executor, pricer, bridger, and slippage for `KiraGatewayLib` helpers.

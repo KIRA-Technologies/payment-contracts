@@ -9,7 +9,6 @@ import {IKiraBridger} from "../interfaces/IKiraBridger.sol";
 import {IKiraPayGateway} from "../interfaces/IKiraPayGateway.sol";
 import {IKiraPayPricer, PriceData} from "../interfaces/IKiraPayPricer.sol";
 import {IKiraSwapExecutor} from "../interfaces/IKiraSwapExecutor.sol";
-import {IKiraAccountRegistry} from "../interfaces/IKiraAccountRegistry.sol";
 import {IProtocolFeeManager} from "../interfaces/IProtocolFeeManager.sol";
 import {SwapMath} from "./SwapMath.sol";
 import {TokenAmount, TokenUtils} from "./TokenUtils.sol";
@@ -608,17 +607,10 @@ library KiraGatewayLib {
 
     /* ================ Attestation verification ================ */
 
-    /// @notice Verifies an EIP-712 attestation signature and checks the account is active.
-    function verifyAttestation(
-        bytes32 digest,
-        bytes memory sig,
-        address expectedSigner,
-        IKiraAccountRegistry accountRegistry,
-        bytes32 accountId
-    ) public view {
+    /// @notice Verifies an EIP-712 attestation signature.
+    function verifyAttestation(bytes32 digest, bytes memory sig, address expectedSigner) public pure {
         address recovered = ECDSA.recover(digest, sig);
         require(recovered == expectedSigner, IKiraPayGateway.InvalidAttestation());
-        require(accountRegistry.isActive(accountId), IKiraPayGateway.AccountNotActive());
     }
 
     /* ================ Private functions ================ */
