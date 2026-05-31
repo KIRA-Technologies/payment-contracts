@@ -504,4 +504,98 @@ contract InvoiceCrossChainTest is BaseTest {
 
         assertGe(weth.balanceOf(RECIPIENT), recipientWethBefore + wethAmount);
     }
+
+    /* ================ bridge delivery ================ */
+
+    function test_claimInvoice_fastFinisher_bridgeUnderdelivery_repaysPartially() public {
+        uint256 toAmount = 100e6;
+        uint256 deliveredAmount = 80e6; // bridge underdelivers by 20e6
+
+        Invoice memory invoice = _makeInvoice(usdc, toAmount);
+        bytes32 invoiceHash = keccak256(abi.encode(invoice));
+
+        // Relayer fast-finishes: fronts toAmount to the recipient immediately.
+        vm.prank(RELAYER);
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
+
+        // Bridge delivers less than toAmount to the invoice vault.
+        address vaultAddr = invoiceFactory.getInvoiceAddress(invoice);
+        _deal(usdc, vaultAddr, deliveredAmount);
+
+        uint256 relayerAfterFastFinish = usdc.balanceOf(RELAYER);
+
+        // claimInvoice must succeed despite underdelivery
+        vm.prank(RELAYER);
+        gateway.claimInvoice(
+            invoice,
+            ClaimInvoiceParams({
+                bridgeTokenOut: TokenAmount({token: usdc, amount: toAmount}),
+                bridgeTokenOutPrice: _emptyPriceData(),
+                toTokenPrice: _emptyPriceData(),
+                swapRoute: _noSwapRoute(),
+                attestation: _invoiceAttestation(invoice, block.timestamp + 365 days)
+            })
+        );
+
+        // Fast-finisher receives exactly what was bridged (capped at toAmount, absorbs the shortfall).
+        assertEq(usdc.balanceOf(RELAYER) - relayerAfterFastFinish, deliveredAmount);
+        assertEq(uint256(gateway.invoiceStates(invoiceHash)), uint256(InvoiceState.COMPLETE));
+    }
+
+    // processInvoice rejects bridgeTokenOut.amount < invoice.toAmount when the bridge
+    // token equals the destination token (no dest-chain swap needed).
+    function test_processInvoice_crossChain_insufficientBridgeOutput_reverts() public {
+        uint256 toAmount = 100e6;
+
+        // toToken == bridgeTokenOut.token: no dest-chain swap, guard must enforce the floor.
+        Invoice memory invoice = _makeCrossChainInvoice(bridgeToken, toAmount);
+        _depositToInvoice(invoice, bridgeToken, toAmount);
+
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.InsufficientBridgeOutput.selector);
+        gateway.processInvoice(
+            invoice,
+            _processInvoiceParams(
+                bridgeToken,
+                TokenAmount({token: bridgeToken, amount: toAmount - 1}), // one wei below floor
+                toAmount,
+                _emptyPriceData(),
+                _emptyPriceData(),
+                _noSwapRoute(),
+                "",
+                _invoiceAttestation(invoice, block.timestamp + 365 days)
+            )
+        );
+    }
+
+    // refundInvoice no longer hard-blocks when a fast-finisher is set.
+    // Vault balance is routed to the fast-finisher as partial repayment.
+    function test_refundInvoice_withFastFinisher_routesToFastFinisher() public {
+        uint256 toAmount = 100e6;
+        uint256 strandedAmount = 80e6; // simulates bridge underdelivery stranding tokens in vault
+
+        Invoice memory invoice = _makeInvoice(usdc, toAmount);
+        invoice.expiresAt = block.timestamp + 1 hours;
+        bytes32 invoiceHash = keccak256(abi.encode(invoice));
+
+        // Relayer fast-finishes: fronts toAmount to the recipient.
+        vm.prank(RELAYER);
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
+
+        // Bridge delivers strandedAmount to the vault (underdelivery; claimInvoice still works
+        // now, but refundInvoice must also be available as a fallback after expiry).
+        address vaultAddr = invoiceFactory.getInvoiceAddress(invoice);
+        _deal(usdc, vaultAddr, strandedAmount);
+
+        vm.warp(invoice.expiresAt);
+
+        uint256 relayerBefore = usdc.balanceOf(RELAYER);
+        uint256 refundAddrBefore = usdc.balanceOf(REFUND_ADDR);
+
+        gateway.refundInvoice(invoice, usdc);
+
+        assertEq(usdc.balanceOf(RELAYER) - relayerBefore, strandedAmount);
+        assertEq(usdc.balanceOf(REFUND_ADDR), refundAddrBefore); // payer's refund address untouched
+        assertEq(uint256(gateway.invoiceStates(invoiceHash)), uint256(InvoiceState.UNSEEN));
+    }
 }

@@ -159,6 +159,12 @@ library KiraGatewayLib {
     ) public returns (uint256 paymentTokenConsumed, bool finalCallSuccess) {
         require(params.bridgeAmountIn > 0, IKiraPayGateway.ZeroAmount());
 
+        // When no dest-chain swap is needed, the bridge must deliver at least invoice.toAmount
+        // or the destination claim will be underfunded
+        if (address(params.bridgeTokenOut.token) == address(invoice.toToken)) {
+            require(params.bridgeTokenOut.amount >= invoice.toAmount, IKiraPayGateway.InsufficientBridgeOutput());
+        }
+
         // Resolve the source-chain token the bridge expects for this destination token.
         address bridgeTokenIn = cfg.kiraBridger.getBridgeTokenIn(invoice.toChainId, params.bridgeTokenOut.token);
         // Exact source-side amount to send into the bridge for the target destination output.
@@ -239,11 +245,12 @@ library KiraGatewayLib {
         if (params.fastFinisher != address(0)) {
             // ---- Invoice fast-finished ------//
 
-            // Repay the fast finisher.
-            TokenUtils.transfer(params.bridgeTokenOut.token, payable(params.fastFinisher), invoice.toAmount);
+            // Repay the fast finisher, capped at what the bridge actually delivered.
+            uint256 repayAmount = params.availableAmount < invoice.toAmount ? params.availableAmount : invoice.toAmount;
+            TokenUtils.transfer(params.bridgeTokenOut.token, payable(params.fastFinisher), repayAmount);
 
             // Set the payment token consumed.
-            paymentTokenConsumed = invoice.toAmount;
+            paymentTokenConsumed = repayAmount;
             // Delivery already occurred at fastFinishInvoice; repayment successful, no final call here.
             finalCallSuccess = true;
         } else if (swapRoute.router != address(0)) {

@@ -81,6 +81,7 @@ interface IKiraPayGateway {
     error TokenMismatch();
     error NotOwnerOrGuardian();
     error InsufficientAmount();
+    error InsufficientBridgeOutput();
     error NotPaidAmount();
     error InvalidAttestation();
     error AttestationExpired();
@@ -404,7 +405,8 @@ interface IKiraPayGateway {
      *      - Source chain of cross-chain invoices (`invoice.toChainId != block.chainid`):
      *        allowed when state is UNSEEN or PROCESSING; blocked only once COMPLETE.
      *      - Destination chain or same-chain invoices (`invoice.toChainId == block.chainid`):
-     *        allowed only when state is UNSEEN, and only if no fast-finisher is recorded.
+     *        allowed only when state is UNSEEN. If a fast-finisher is recorded, the vault
+     *        balance is routed to the fast-finisher as partial repayment instead of the payer.
      * @dev NOT gated by whenNotPaused — refunds remain callable while paused.
      * @dev Cross-chain bridge failures may return funds to the invoice vault (bridge refund address is the vault),
      *      so PROCESSING-state refunds on source chain can recover those returned funds to `invoice.refundAddress`.
