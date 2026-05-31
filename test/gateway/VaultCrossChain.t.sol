@@ -529,6 +529,27 @@ contract VaultCrossChainTest is BaseTest {
         );
     }
 
+    function test_fastFinishVaultTransfer_expired_reverts() public {
+        ReusableVaultParams memory params = _makeExpiredVaultParams(usdc);
+        address vaultAddr = address(vaultFactory.createReusableVault(params));
+
+        BridgeLandingParams memory landing = _makeLandingParams(vaultAddr, bytes32(uint256(50)), usdc, 100e6);
+        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.VaultExpired.selector);
+        gateway.fastFinishVaultTransfer(
+            landing,
+            params,
+            FastFinishVaultTransferParams({
+                amountToDeliver: 100e6,
+                bridgeTokenOutPrice: usdcPrice,
+                toTokenPrice: usdcPrice,
+                attestation: _vaultAttestation(params, block.timestamp + 365 days)
+            })
+        );
+    }
+
     function test_fastFinishVaultTransfer_wrongChain_reverts() public {
         // params.toChainId != block.chainid → WrongChain
         ReusableVaultParams memory params = _makeCrossChainVaultParams(usdc);

@@ -558,6 +558,7 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
     ) external onlyRelayer whenNotPaused nonReentrant {
         // Validate the vault and attestation.
         _validateVaultAttestation(vaultParams, fastFinishParams.attestation);
+        require(!isVaultExpired(vaultParams), VaultExpired());
         require(vaultParams.toChainId == block.chainid, WrongChain());
         require(landing.vaultAddr == VAULT_FACTORY.getReusableVaultAddress(vaultParams), LandingVaultMismatch());
 
