@@ -542,6 +542,78 @@ contract InvoiceCrossChainTest is BaseTest {
         assertEq(uint256(gateway.invoiceStates(invoiceHash)), uint256(InvoiceState.COMPLETE));
     }
 
+    // When bridge delivers a different token than invoice.toToken and no swap route is
+    // provided, claimInvoice must revert to prevent wrong-token fast-finisher repayment.
+    function test_claimInvoice_fastFinisher_bridgeTokenMismatch_noSwap_reverts() public {
+        uint256 toAmount = 100e6;
+
+        // Invoice requests USDC; relayer fast-finishes, fronting USDC to recipient.
+        Invoice memory invoice = _makeInvoice(usdc, toAmount);
+        vm.prank(RELAYER);
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
+
+        // Bridge delivers weth (a different token) to the invoice vault.
+        address vaultAddr = invoiceFactory.getInvoiceAddress(invoice);
+        _deal(weth, vaultAddr, toAmount);
+
+        // Without a swap route, claimInvoice must revert rather than repay in the wrong token.
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.TokenMismatch.selector);
+        gateway.claimInvoice(
+            invoice,
+            ClaimInvoiceParams({
+                bridgeTokenOut: TokenAmount({token: weth, amount: toAmount}),
+                bridgeTokenOutPrice: _emptyPriceData(),
+                toTokenPrice: _emptyPriceData(),
+                swapRoute: _noSwapRoute(),
+                attestation: _invoiceAttestation(invoice, block.timestamp + 365 days)
+            })
+        );
+    }
+
+    // When bridge delivers a different token than invoice.toToken but a swap route is
+    // provided, claimInvoice should swap to invoice.toToken and repay the fast-finisher correctly.
+    function test_claimInvoice_fastFinisher_bridgeTokenMismatch_withSwap_repaysRelayer() public {
+        uint256 toAmount = 100e6;
+        // bridgeToken and usdc are both USDC-priced, so a 1:1 swap satisfies slippage checks.
+        uint256 bridgeAmount = toAmount;
+
+        // Invoice requests USDC (toToken); relayer fast-finishes, fronting USDC to recipient.
+        Invoice memory invoice = _makeInvoice(usdc, toAmount);
+        bytes32 invoiceHash = keccak256(abi.encode(invoice));
+        vm.prank(RELAYER);
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
+
+        uint256 relayerUsdcBefore = usdc.balanceOf(RELAYER);
+        uint256 relayerBridgeTokenBefore = bridgeToken.balanceOf(RELAYER);
+
+        // Bridge delivers bridgeToken (simulating USDC.e) to the invoice vault.
+        address vaultAddr = invoiceFactory.getInvoiceAddress(invoice);
+        _deal(bridgeToken, vaultAddr, bridgeAmount);
+
+        // Swap route: bridgeToken → USDC (invoice.toToken), 1:1 since both are USDC-priced.
+        SwapRoute memory route = _makeSwapRoute(bridgeToken, bridgeAmount, usdc, toAmount);
+        PriceData memory bridgeTokenPrice = _makePriceData(address(bridgeToken), USDC_PRICE);
+        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+
+        vm.prank(RELAYER);
+        gateway.claimInvoice(
+            invoice,
+            ClaimInvoiceParams({
+                bridgeTokenOut: TokenAmount({token: bridgeToken, amount: bridgeAmount}),
+                bridgeTokenOutPrice: bridgeTokenPrice,
+                toTokenPrice: usdcPrice,
+                swapRoute: route,
+                attestation: _invoiceAttestation(invoice, block.timestamp + 365 days)
+            })
+        );
+
+        // Relayer must be repaid in USDC (invoice.toToken), not bridgeToken.
+        assertEq(usdc.balanceOf(RELAYER) - relayerUsdcBefore, toAmount);
+        assertEq(bridgeToken.balanceOf(RELAYER), relayerBridgeTokenBefore);
+        assertEq(uint256(gateway.invoiceStates(invoiceHash)), uint256(InvoiceState.COMPLETE));
+    }
+
     // processInvoice rejects bridgeTokenOut.amount < invoice.toAmount when the bridge
     // token equals the destination token (no dest-chain swap needed).
     function test_processInvoice_crossChain_insufficientBridgeOutput_reverts() public {

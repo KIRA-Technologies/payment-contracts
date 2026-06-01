@@ -238,60 +238,53 @@ library KiraGatewayLib {
         PriceData calldata toTokenPrice,
         SwapRoute calldata swapRoute
     ) public returns (uint256 paymentTokenConsumed, bool finalCallSuccess) {
-        address recipient = invoice.recipientAddress;
-        bytes32 accountId = invoice.accountId;
-        bytes memory finalCallData = invoice.finalCallData;
-
-        if (params.fastFinisher != address(0)) {
-            // ---- Invoice fast-finished ------//
-
-            // Repay the fast finisher, capped at what the bridge actually delivered.
-            uint256 repayAmount = params.availableAmount < invoice.toAmount ? params.availableAmount : invoice.toAmount;
-            TokenUtils.transfer(params.bridgeTokenOut.token, payable(params.fastFinisher), repayAmount);
-
-            // Set the payment token consumed.
-            paymentTokenConsumed = repayAmount;
-            // Delivery already occurred at fastFinishInvoice; repayment successful, no final call here.
-            finalCallSuccess = true;
-        } else if (swapRoute.router != address(0)) {
-            // ---- No fast finisher, with swap ------//
-
-            // Sanity checks.
+        if (swapRoute.router != address(0)) {
+            // ---- With swap ------//
+            // With FF: swap output goes to fast-finisher (no fee, no final call)
+            // No FF: swap output goes to recipient (fee + final call)
             require(address(swapRoute.tokenIn) == address(params.bridgeTokenOut.token), IKiraPayGateway.TokenMismatch());
             require(address(swapRoute.tokenOut) == address(invoice.toToken), IKiraPayGateway.TokenMismatch());
 
-            // Handle the swap and final call.
-            uint256 minSwapAmountOut = invoice.toAmount;
+            bool hasFastFinisher = params.fastFinisher != address(0);
+            address swapRecipient = hasFastFinisher ? params.fastFinisher : invoice.recipientAddress;
+            bytes32 accountId = invoice.accountId;
+            uint256 toAmount = invoice.toAmount;
+            uint256 available = params.availableAmount;
+            bytes memory callData = hasFastFinisher ? bytes("") : invoice.finalCallData;
+
             (, finalCallSuccess) = _handleSwapAndFinalCall(
                 cfg,
                 bridgeTokenOutPrice,
                 toTokenPrice,
                 swapRoute,
-                params.availableAmount,
-                recipient,
-                minSwapAmountOut,
-                finalCallData,
+                available,
+                swapRecipient,
+                toAmount,
+                callData,
                 true,
-                true,
+                !hasFastFinisher,
                 accountId
             );
-
-            // Set the payment token consumed.
             paymentTokenConsumed = swapRoute.amountIn;
         } else {
-            // ---- No fast finisher, no swap ------//
-
-            // Confirm no token mismatch.
+            // ---- No swap ------//
             require(address(params.bridgeTokenOut.token) == address(invoice.toToken), IKiraPayGateway.TokenMismatch());
 
-            // Collect the protocol fee.
-            uint256 netAmount = collectFeeFromGateway(cfg, invoice.toToken, invoice.toAmount, true, accountId);
-
-            // Deliver the funds to the recipient or to the payment handler.
-            finalCallSuccess = deliver(cfg, invoice.toToken, recipient, finalCallData, netAmount);
-
-            // Set the payment token consumed.
-            paymentTokenConsumed = invoice.toAmount;
+            if (params.fastFinisher != address(0)) {
+                // Repay the fast finisher.
+                uint256 repayAmount =
+                    params.availableAmount < invoice.toAmount ? params.availableAmount : invoice.toAmount;
+                TokenUtils.transfer(invoice.toToken, payable(params.fastFinisher), repayAmount);
+                paymentTokenConsumed = repayAmount;
+                finalCallSuccess = true;
+            } else {
+                address recipient = invoice.recipientAddress;
+                bytes32 accountId = invoice.accountId;
+                bytes memory finalCallData = invoice.finalCallData;
+                uint256 netAmount = collectFeeFromGateway(cfg, invoice.toToken, invoice.toAmount, true, accountId);
+                finalCallSuccess = deliver(cfg, invoice.toToken, recipient, finalCallData, netAmount);
+                paymentTokenConsumed = invoice.toAmount;
+            }
         }
     }
 
