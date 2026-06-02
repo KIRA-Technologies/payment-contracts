@@ -1165,4 +1165,201 @@ contract VaultCrossChainTest is BaseTest {
             })
         );
     }
+
+    /* ================ refundVault — fast-finisher repayment via BridgeLandingParams ================ */
+
+    // Same-chain fast-finish: relayer fronts params.toToken to recipient before processVaultTransfer.
+    // The vault still holds the payer's deposit. When the vault expires, refundVault must route
+    // params.toToken from the vault to the fast-finisher.
+    function test_refundVault_fastFinishedLanding_repaysFastFinisher() public {
+        uint256 toAmount = 100e6;
+
+        // Live same-chain vault — payer deposits
+        ReusableVaultParams memory params = _makeVaultParams(usdc);
+        address vaultAddr = address(vaultFactory.createReusableVault(params));
+        _depositToVault(params, usdc, toAmount);
+
+        BridgeLandingParams memory landing = _makeLandingParams(vaultAddr, bytes32(uint256(42)), usdc, toAmount);
+
+        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+
+        // Fast-finish: relayer fronts toAmount of usdc to recipient, vault untouched.
+        vm.prank(RELAYER);
+        gateway.fastFinishVaultTransfer(
+            landing,
+            params,
+            FastFinishVaultTransferParams({
+                amountToDeliver: toAmount,
+                bridgeTokenOutPrice: usdcPrice,
+                toTokenPrice: usdcPrice,
+                attestation: _vaultAttestation(params, block.timestamp + 365 days)
+            })
+        );
+
+        // Vault expires — processVaultTransfer was never called, vault still holds toAmount.
+        vm.warp(params.expiresAt + 1);
+
+        uint256 relayerBefore = usdc.balanceOf(RELAYER);
+
+        IERC20[] memory tokens = new IERC20[](1);
+        tokens[0] = usdc;
+        BridgeLandingParams[] memory landings = new BridgeLandingParams[](1);
+        landings[0] = landing;
+
+        gateway.refundVault(params, tokens, landings);
+
+        // Fast-finisher is repaid from vault funds (payer's deposit)
+        assertEq(usdc.balanceOf(RELAYER) - relayerBefore, toAmount);
+    }
+
+    // processVaultTransfer was called before expiry — landing is already claimed, relayer was
+    // already repaid. refundVault must skip the landing and not attempt a second repayment.
+    function test_refundVault_alreadyClaimedLanding_skipsRepayment() public {
+        uint256 toAmount = 100e6;
+
+        ReusableVaultParams memory params = _makeVaultParams(usdc);
+        address vaultAddr = address(vaultFactory.createReusableVault(params));
+        _depositToVault(params, usdc, toAmount);
+
+        BridgeLandingParams memory landing = _makeLandingParams(vaultAddr, bytes32(uint256(43)), usdc, toAmount);
+
+        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+
+        // Fast-finish while vault is live.
+        vm.prank(RELAYER);
+        gateway.fastFinishVaultTransfer(
+            landing,
+            params,
+            FastFinishVaultTransferParams({
+                amountToDeliver: toAmount,
+                bridgeTokenOutPrice: usdcPrice,
+                toTokenPrice: usdcPrice,
+                attestation: _vaultAttestation(params, block.timestamp + 365 days)
+            })
+        );
+
+        // Vault expires; first refundVault call repays relayer and sets landingClaimed = true.
+        vm.warp(params.expiresAt + 1);
+        IERC20[] memory tokens = new IERC20[](1);
+        tokens[0] = usdc;
+        BridgeLandingParams[] memory landings = new BridgeLandingParams[](1);
+        landings[0] = landing;
+        gateway.refundVault(params, tokens, landings);
+
+        // Second call: landing is claimed, vault is empty — FF must not be paid again.
+        uint256 relayerAfter = usdc.balanceOf(RELAYER);
+        gateway.refundVault(params, tokens, landings);
+        assertEq(usdc.balanceOf(RELAYER), relayerAfter);
+    }
+
+    // Same-chain landing with a vaultAddr that does not match the refund vault — must revert.
+    function test_refundVault_landingVaultMismatch_reverts() public {
+        ReusableVaultParams memory params = _makeExpiredVaultParams(usdc);
+
+        // Same-chain landing (sourceChainId = block.chainid) pointing to the wrong vault.
+        BridgeLandingParams memory landing =
+            _makeLandingParams(makeAddr("differentVault"), bytes32(uint256(99)), usdc, 100e6);
+
+        BridgeLandingParams[] memory landings = new BridgeLandingParams[](1);
+        landings[0] = landing;
+
+        vm.expectRevert(IKiraPayGateway.LandingVaultMismatch.selector);
+        gateway.refundVault(params, new IERC20[](0), landings);
+    }
+
+    // Bridge over-delivers relative to bridgeTokenOut.amount. Fast-finisher must receive exactly
+    // bridgeTokenOut.amount; the surplus must go to params.refundAddress.
+    function test_claimVaultTransfer_withFastFinish_bridgeOverdelivery_surplusToRefund() public {
+        uint256 expectedBridgeAmount = 100e6; // landing.bridgeTokenOut.amount
+        uint256 actualBridgeAmount = 120e6; // bridge delivered 20 extra
+        uint256 toAmount = 100e6;
+
+        ReusableVaultParams memory params = _makeVaultParams(usdc);
+        address vaultAddr = address(vaultFactory.createReusableVault(params));
+
+        BridgeLandingParams memory landing =
+            _makeLandingParams(vaultAddr, bytes32(uint256(77)), usdc, expectedBridgeAmount);
+        address landingAddr = _computeLandingAddr(landing);
+
+        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+
+        // Fast-finish: relayer fronts toAmount to recipient.
+        vm.prank(RELAYER);
+        gateway.fastFinishVaultTransfer(
+            landing,
+            params,
+            FastFinishVaultTransferParams({
+                amountToDeliver: toAmount,
+                bridgeTokenOutPrice: usdcPrice,
+                toTokenPrice: usdcPrice,
+                attestation: _vaultAttestation(params, block.timestamp + 365 days)
+            })
+        );
+
+        // Bridge over-delivers to the landing.
+        _deal(usdc, landingAddr, actualBridgeAmount);
+
+        uint256 relayerBefore = usdc.balanceOf(RELAYER);
+        uint256 recipientBefore = usdc.balanceOf(RECIPIENT);
+
+        vm.prank(RELAYER);
+        gateway.claimVaultTransfer(
+            landing,
+            params,
+            ClaimVaultTransferParams({
+                bridgeTokenOutPrice: usdcPrice,
+                toTokenPrice: usdcPrice,
+                swapRoute: _noSwapRoute(),
+                attestation: _vaultAttestation(params, block.timestamp + 365 days)
+            })
+        );
+
+        // Fast-finisher receives exactly expectedBridgeAmount, not the surplus.
+        assertEq(usdc.balanceOf(RELAYER) - relayerBefore, expectedBridgeAmount);
+        // Surplus (20e6) goes to recipient (params.toAddress)
+        assertEq(usdc.balanceOf(RECIPIENT) - recipientBefore, actualBridgeAmount - expectedBridgeAmount);
+    }
+
+    // Payer overfunded the vault beyond landing.bridgeTokenOut.amount. Fast-finisher receives
+    // exactly bridgeTokenOut.amount; the vault surplus goes to params.refundAddress.
+    function test_refundVault_fastFinishedLanding_vaultSurplus_surplusToRefund() public {
+        uint256 agreedAmount = 100e6; // landing.bridgeTokenOut.amount — the FF cap
+        uint256 vaultBalance = 130e6; // payer deposited more than agreed
+        uint256 toAmount = 100e6;
+
+        ReusableVaultParams memory params = _makeVaultParams(usdc);
+        address vaultAddr = address(vaultFactory.createReusableVault(params));
+        _depositToVault(params, usdc, vaultBalance);
+
+        BridgeLandingParams memory landing = _makeLandingParams(vaultAddr, bytes32(uint256(88)), usdc, agreedAmount);
+
+        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+
+        vm.prank(RELAYER);
+        gateway.fastFinishVaultTransfer(
+            landing,
+            params,
+            FastFinishVaultTransferParams({
+                amountToDeliver: toAmount,
+                bridgeTokenOutPrice: usdcPrice,
+                toTokenPrice: usdcPrice,
+                attestation: _vaultAttestation(params, block.timestamp + 365 days)
+            })
+        );
+
+        vm.warp(params.expiresAt + 1);
+
+        uint256 relayerBefore = usdc.balanceOf(RELAYER);
+        uint256 refundBefore = usdc.balanceOf(REFUND_ADDR);
+
+        IERC20[] memory tokens = new IERC20[](1);
+        tokens[0] = usdc;
+        BridgeLandingParams[] memory landings = new BridgeLandingParams[](1);
+        landings[0] = landing;
+        gateway.refundVault(params, tokens, landings);
+
+        // FF receives exactly agreedAmount; vault surplus goes to refundAddress.
+        assertEq(usdc.balanceOf(RELAYER) - relayerBefore, agreedAmount);
+        assertEq(usdc.balanceOf(REFUND_ADDR) - refundBefore, vaultBalance - agreedAmount);
+    }
 }

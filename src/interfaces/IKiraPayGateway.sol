@@ -513,14 +513,20 @@ interface IKiraPayGateway {
     ) external;
 
     /**
-     * @notice ANY CHAIN. Refunds all listed tokens from an expired vault to params.refundAddress.
-     * @dev Mechanism:
-     *      - Requires vault expiry (`isVaultExpired(params) == true`) and valid vault params.
-     *      - For each token in `tokens`, sweeps the vault's full balance (`amount = 0`) to `params.refundAddress`.
+     * @notice ANY CHAIN. Refunds an expired vault: repays fast-finishers for unclaimed landings,
+     *         then sweeps remaining vault balances to params.refundAddress.
      * @dev NOT gated by whenNotPaused — refunds must remain callable even when the gateway is paused.
-     *      Reverts with VaultNotExpired if isVaultExpired returns false.
-     * @param params  The vault params.
-     * @param tokens  Tokens to sweep back (include address(0) for native ETH).
+     *      Reverts with VaultNotExpired if the vault has not yet expired.
+     * @param params   The vault params identifying the vault to refund.
+     * @param tokens   Tokens to sweep from the vault to params.refundAddress (include address(0) for ETH).
+     * @param landings BridgeLandingParams for each fast-finished but unclaimed cross-chain transfer.
+     *                 Each landing.vaultAddr must match the vault derived from params (enforced on-chain).
+     *                 Bridge funds held at each landing are pulled and forwarded to its fast-finisher.
+     *                 Pass an empty array when there are no outstanding fast-finisher repayments.
      */
-    function refundVault(ReusableVaultParams calldata params, IERC20[] calldata tokens) external;
+    function refundVault(
+        ReusableVaultParams calldata params,
+        IERC20[] calldata tokens,
+        BridgeLandingParams[] calldata landings
+    ) external;
 }

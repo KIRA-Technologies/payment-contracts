@@ -439,54 +439,60 @@ library KiraGatewayLib {
         IERC20 deliverToken,
         address fastFinisher,
         uint256 bridgedAmount,
+        uint256 bridgeTokenOutAmount,
         PriceData calldata bridgeTokenOutPrice,
         PriceData calldata toTokenPrice,
         SwapRoute calldata swapRoute
     ) public returns (bool finalCallSuccess) {
-        address recipient = params.toAddress;
-        bytes memory finalCallData = params.finalCallData;
-        bytes32 accountId = params.accountId;
-
-        if (fastFinisher != address(0)) {
-            // ---- Vault fast-finished ------//
-
-            // Repay the fast finisher.
-            TokenUtils.transfer(deliverToken, payable(fastFinisher), bridgedAmount);
-            // Delivery already occurred at fastFinishVaultTransfer; repayment successful, no final call here.
-            finalCallSuccess = true;
-        } else if (swapRoute.router != address(0)) {
-            // ---- No fast finisher, with swap ------//
-
-            // Sanity checks.
+        if (swapRoute.router != address(0)) {
+            // ---- With swap (bridge token != params.toToken) ------//
+            // With FF: swap output goes to fast-finisher (no fee, no final call)
+            // No FF: swap output goes to recipient (fee + final call)
             require(address(swapRoute.tokenIn) == address(deliverToken), IKiraPayGateway.TokenMismatch());
             require(address(swapRoute.tokenOut) == address(params.toToken), IKiraPayGateway.TokenMismatch());
             require(swapRoute.amountIn == bridgedAmount, IKiraPayGateway.NotPaidAmount());
 
-            // Handle the swap and final call.
+            bool hasFastFinisher = fastFinisher != address(0);
+            address swapRecipient = hasFastFinisher ? fastFinisher : params.toAddress;
+            bytes32 accountId = params.accountId;
+            uint256 minDelivery =
+                hasFastFinisher ? (bridgedAmount < bridgeTokenOutAmount ? bridgedAmount : bridgeTokenOutAmount) : 0;
+            bytes memory callData = hasFastFinisher ? bytes("") : params.finalCallData;
+
             (, finalCallSuccess) = _handleSwapAndFinalCall(
                 cfg,
                 bridgeTokenOutPrice,
                 toTokenPrice,
                 swapRoute,
                 bridgedAmount,
-                recipient,
-                0,
-                finalCallData,
+                swapRecipient,
+                minDelivery,
+                callData,
                 false,
-                true,
+                !hasFastFinisher,
                 accountId
             );
         } else {
-            // ---- No fast finisher, no swap ------//
+            // ---- No swap: tokens must match ------//
 
-            // Confirm no token mismatch.
             require(address(deliverToken) == address(params.toToken), IKiraPayGateway.TokenMismatch());
 
-            // Collect the protocol fee.
-            uint256 netAmount = collectFeeFromGateway(cfg, params.toToken, bridgedAmount, true, accountId);
-
-            // Deliver the funds to the recipient or to the payment handler.
-            finalCallSuccess = deliver(cfg, params.toToken, recipient, finalCallData, netAmount);
+            if (fastFinisher != address(0)) {
+                // Repay the fast-finisher in params.toToken, capped at bridgeTokenOutAmount.
+                uint256 repayAmount = bridgedAmount < bridgeTokenOutAmount ? bridgedAmount : bridgeTokenOutAmount;
+                TokenUtils.transfer(params.toToken, payable(fastFinisher), repayAmount);
+                uint256 surplus = bridgedAmount - repayAmount;
+                if (surplus > 0) {
+                    TokenUtils.transfer(params.toToken, payable(params.toAddress), surplus);
+                }
+                finalCallSuccess = true;
+            } else {
+                address recipient = params.toAddress;
+                bytes memory finalCallData = params.finalCallData;
+                bytes32 accountId = params.accountId;
+                uint256 netAmount = collectFeeFromGateway(cfg, params.toToken, bridgedAmount, true, accountId);
+                finalCallSuccess = deliver(cfg, params.toToken, recipient, finalCallData, netAmount);
+            }
         }
     }
 

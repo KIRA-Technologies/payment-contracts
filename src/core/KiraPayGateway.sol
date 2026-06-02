@@ -642,6 +642,7 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
                 deliverToken,
                 landingFastFinisher[landingAddr],
                 bridgedAmount,
+                landing.bridgeTokenOut.amount,
                 claimParams.bridgeTokenOutPrice,
                 claimParams.toTokenPrice,
                 claimParams.swapRoute
@@ -657,19 +658,61 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
     }
 
     /// @inheritdoc IKiraPayGateway
-    function refundVault(ReusableVaultParams calldata params, IERC20[] calldata tokens) external nonReentrant {
-        // Validate the vault.
+    function refundVault(
+        ReusableVaultParams calldata params,
+        IERC20[] calldata tokens,
+        BridgeLandingParams[] calldata landings
+    ) external nonReentrant {
         KiraGatewayLib.validateVaultParams(params);
         require(isVaultExpired(params), VaultNotExpired());
 
-        // Deploy vault if not yet deployed.
         IKiraReusableVault reusableVault = VAULT_FACTORY.createReusableVault(params);
         address vaultAddr = address(reusableVault);
+        address refundAddress = params.refundAddress;
 
-        // Sweep the tokens from the vault.
-        uint256 n = tokens.length;
-        for (uint256 i = 0; i < n; ++i) {
-            reusableVault.sweep(params, tokens[i], payable(params.refundAddress), 0);
+        // Same-chain fast-finish recovery
+        bool toTokenSwept;
+        uint256 remaining;
+        for (uint256 i; i < landings.length;) {
+            BridgeLandingParams calldata landing = landings[i];
+            if (landing.sourceChainId == block.chainid) {
+                require(landing.vaultAddr == vaultAddr, LandingVaultMismatch());
+                if (!toTokenSwept) {
+                    remaining = reusableVault.sweep(params, params.toToken, payable(address(this)), 0);
+                    toTokenSwept = true;
+                    if (remaining == 0) break;
+                }
+
+                (address landingAddr,) = KiraGatewayLib.landingAddress(BRIDGE_LANDING_IMPL, landing);
+                address ff = landingFastFinisher[landingAddr];
+                if (ff != address(0) && !landingClaimed[landingAddr]) {
+                    landingClaimed[landingAddr] = true;
+                    uint256 repay =
+                        remaining < landing.bridgeTokenOut.amount ? remaining : landing.bridgeTokenOut.amount;
+                    TokenUtils.transfer(params.toToken, payable(ff), repay);
+                    remaining -= repay;
+                    if (remaining == 0) break;
+                }
+            }
+            unchecked {
+                ++i;
+            }
+        }
+        // Sweep the remaining toToken to the refund address
+        if (toTokenSwept && remaining > 0) {
+            TokenUtils.transfer(params.toToken, payable(refundAddress), remaining);
+        }
+
+        // Sweep each vault token balance to the refund address, skipping params.toToken if
+        // already handled in the fast-finisher pass above
+        for (uint256 i; i < tokens.length;) {
+            IERC20 token = tokens[i];
+            if (!(toTokenSwept && address(token) == address(params.toToken))) {
+                reusableVault.sweep(params, token, payable(refundAddress), 0);
+            }
+            unchecked {
+                ++i;
+            }
         }
 
         emit VaultLifecycleUpdated(

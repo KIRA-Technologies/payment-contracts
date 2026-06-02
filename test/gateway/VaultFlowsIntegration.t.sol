@@ -110,8 +110,10 @@ contract VaultFlowIntegrationTest is IntegrationBaseTest {
     ==================================================================== */
 
     function test_flow_vault_crossChain_process_then_fastFinish_then_claim() public {
-        // bridgeAmount = input; 99e6 = output after 1 USDC bridge fee (input must exceed output).
+        // bridgeAmount = source input; bridgeDelivered = destination output after bridge fee.
+        // The FF delivers exactly bridgeDelivered, the recipient bears the fee.
         uint256 bridgeAmount = 100e6;
+        uint256 bridgeDelivered = 99e6; // bridgeTokenOut.amount
         bytes32 relaySalt = bytes32(uint256(42));
 
         // toToken = bridgeToken for no-swap claim: works in LOCAL (distinct mock) and fork (usdc = bridgeToken).
@@ -119,9 +121,9 @@ contract VaultFlowIntegrationTest is IntegrationBaseTest {
         address reusableVaultAddr = vaultFactory.getReusableVaultAddress(params);
 
         // Pre-compute landing using source-chain block.chainid — must be captured before vm.chainId().
-        // Landing salt includes bridgeTokenOut.amount (99e6), matching the processVaultTransfer call below.
+        // Landing salt includes bridgeTokenOut.amount (bridgeDelivered), matching processVaultTransfer below.
         BridgeLandingParams memory landing =
-            _makeLandingParams(reusableVaultAddr, relaySalt, IERC20(address(bridgeToken)), 99e6);
+            _makeLandingParams(reusableVaultAddr, relaySalt, IERC20(address(bridgeToken)), bridgeDelivered);
         address landingAddr = _computeLandingAddr(landing);
 
         // 1. Payer deposits bridgeToken into vault on source chain.
@@ -134,7 +136,7 @@ contract VaultFlowIntegrationTest is IntegrationBaseTest {
             _crossChainVaultTransferParams(
                 IERC20(address(bridgeToken)),
                 bridgeAmount,
-                TokenAmount({token: IERC20(address(bridgeToken)), amount: 99e6}),
+                TokenAmount({token: IERC20(address(bridgeToken)), amount: bridgeDelivered}),
                 relaySalt,
                 _vaultAttestation(params, block.timestamp + 365 days)
             )
@@ -145,9 +147,9 @@ contract VaultFlowIntegrationTest is IntegrationBaseTest {
         //    after this call use the updated block.chainid (= activeDstChainId).
         vm.chainId(activeDstChainId);
 
-        // 4. Provision relayer with bridgeToken for fast-finish delivery.
+        // 4. Provision relayer with exactly bridgeDelivered — the FF delivers only what they will recover.
         //    (LOCAL: deal sets balance + approve; fork: deal resets to exact amount, approval unchanged.)
-        deal(address(bridgeToken), RELAYER, bridgeAmount);
+        deal(address(bridgeToken), RELAYER, bridgeDelivered);
         vm.prank(RELAYER);
         IERC20(address(bridgeToken)).approve(address(gateway), type(uint256).max);
 
@@ -155,25 +157,26 @@ contract VaultFlowIntegrationTest is IntegrationBaseTest {
         uint256 relayerBefore = IERC20(address(bridgeToken)).balanceOf(RELAYER);
         bytes memory destAttestation = _vaultAttestation(params, block.timestamp + 365 days);
 
-        // 5. Relayer fast-finishes on destination: delivers bridgeAmount to recipient immediately.
-        //    validateMinDelivery requires valid price data for both bridge token and toToken.
+        // 5. Relayer fast-finishes on destination: delivers exactly bridgeDelivered to recipient.
+        //    amountToDeliver = bridgeTokenOut.amount so the FF breaks even; the 1e6 bridge fee is
+        //    reflected in the recipient receiving 99e6 rather than the full 100e6 source amount.
         PriceData memory bridgeTokenPrice = _makePriceData(address(bridgeToken), USDC_PRICE);
         vm.prank(RELAYER);
         gateway.fastFinishVaultTransfer(
             landing,
             params,
             FastFinishVaultTransferParams({
-                amountToDeliver: bridgeAmount,
+                amountToDeliver: bridgeDelivered,
                 bridgeTokenOutPrice: bridgeTokenPrice,
                 toTokenPrice: bridgeTokenPrice, // toToken = bridgeToken, same price
                 attestation: destAttestation
             })
         );
-        assertEq(IERC20(address(bridgeToken)).balanceOf(RECIPIENT), recipientBefore + bridgeAmount);
+        assertEq(IERC20(address(bridgeToken)).balanceOf(RECIPIENT), recipientBefore + bridgeDelivered);
         assertEq(gateway.landingFastFinisher(landingAddr), RELAYER);
 
-        // 6. Bridge delivers: fund landing with bridgeToken (simulates cross-chain transfer arriving).
-        deal(address(bridgeToken), landingAddr, bridgeAmount);
+        // 6. Bridge delivers bridgeDelivered to landing (the agreed amount after its 1e6 fee).
+        deal(address(bridgeToken), landingAddr, bridgeDelivered);
 
         // 7. Relayer claimVaultTransfer: deploys landing clone if needed, sweeps it, repays fast finisher.
         //    Fast-finish path does not use price data.
@@ -189,7 +192,8 @@ contract VaultFlowIntegrationTest is IntegrationBaseTest {
             })
         );
 
-        // Relayer is fully repaid (net zero after fast-finish spend); landing is claimed.
+        // Relayer recovers exactly bridgeDelivered — they break even.
+        // The bridge fee is borne by the recipient (who receives 99e6 instead of 100e6).
         assertEq(IERC20(address(bridgeToken)).balanceOf(RELAYER), relayerBefore);
         assertTrue(gateway.landingClaimed(landingAddr));
     }

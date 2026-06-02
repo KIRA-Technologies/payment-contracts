@@ -4,7 +4,12 @@ pragma solidity ^0.8.28;
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 
 import {IKiraPayGateway, PaymentLifecycleStage} from "../../src/interfaces/IKiraPayGateway.sol";
-import {ReusableVaultParams, SwapRoute, ProcessVaultTransferParams} from "../../src/libraries/KiraPayTypes.sol";
+import {
+    ReusableVaultParams,
+    BridgeLandingParams,
+    SwapRoute,
+    ProcessVaultTransferParams
+} from "../../src/libraries/KiraPayTypes.sol";
 import {TokenAmount} from "../../src/libraries/TokenUtils.sol";
 import {PriceData} from "../../src/interfaces/IKiraPayPricer.sol";
 
@@ -550,7 +555,7 @@ contract VaultSameChainTest is BaseTest {
         tokens[0] = usdc;
 
         uint256 refundBefore = usdc.balanceOf(REFUND_ADDR);
-        gateway.refundVault(params, tokens);
+        gateway.refundVault(params, tokens, new BridgeLandingParams[](0));
 
         assertEq(usdc.balanceOf(REFUND_ADDR), refundBefore + 500e6);
     }
@@ -568,7 +573,7 @@ contract VaultSameChainTest is BaseTest {
         uint256 refundUsdcBefore = usdc.balanceOf(REFUND_ADDR);
         uint256 refundWethBefore = weth.balanceOf(REFUND_ADDR);
 
-        gateway.refundVault(params, tokens);
+        gateway.refundVault(params, tokens, new BridgeLandingParams[](0));
 
         assertEq(usdc.balanceOf(REFUND_ADDR) - refundUsdcBefore, 100e6);
         assertEq(weth.balanceOf(REFUND_ADDR) - refundWethBefore, 1e18);
@@ -583,7 +588,7 @@ contract VaultSameChainTest is BaseTest {
         tokens[0] = IERC20(address(0));
 
         uint256 refundBefore = REFUND_ADDR.balance;
-        gateway.refundVault(params, tokens);
+        gateway.refundVault(params, tokens, new BridgeLandingParams[](0));
 
         assertEq(REFUND_ADDR.balance, refundBefore + 1 ether);
     }
@@ -595,7 +600,7 @@ contract VaultSameChainTest is BaseTest {
         tokens[0] = usdc;
 
         vm.expectRevert(IKiraPayGateway.VaultNotExpired.selector);
-        gateway.refundVault(params, tokens);
+        gateway.refundVault(params, tokens, new BridgeLandingParams[](0));
     }
 
     function test_refundVault_emitsEvent() public {
@@ -611,7 +616,7 @@ contract VaultSameChainTest is BaseTest {
         emit IKiraPayGateway.VaultLifecycleUpdated(
             vaultId, PaymentLifecycleStage.REFUNDED, bytes32(0), ACCOUNT_ID, false
         );
-        gateway.refundVault(params, tokens);
+        gateway.refundVault(params, tokens, new BridgeLandingParams[](0));
     }
 
     function test_refundVault_calledByAnyone() public {
@@ -624,7 +629,7 @@ contract VaultSameChainTest is BaseTest {
 
         // No access control on refundVault
         vm.prank(makeAddr("anyone"));
-        gateway.refundVault(params, tokens);
+        gateway.refundVault(params, tokens, new BridgeLandingParams[](0));
 
         assertEq(usdc.balanceOf(REFUND_ADDR) - refundBefore, 100e6);
     }
@@ -636,7 +641,7 @@ contract VaultSameChainTest is BaseTest {
         tokens[0] = usdc;
 
         // Empty vault: no tokens to sweep, should not revert
-        gateway.refundVault(params, tokens);
+        gateway.refundVault(params, tokens, new BridgeLandingParams[](0));
     }
 
     /* ================ Fee tests ================ */

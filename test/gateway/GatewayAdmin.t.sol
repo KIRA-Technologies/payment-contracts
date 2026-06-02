@@ -9,6 +9,7 @@ import {FeeConfig, IProtocolFeeManager} from "../../src/interfaces/IProtocolFeeM
 import {
     Invoice,
     ReusableVaultParams,
+    BridgeLandingParams,
     ProcessVaultTransferParams,
     ClaimInvoiceParams
 } from "../../src/libraries/KiraPayTypes.sol";
@@ -292,7 +293,7 @@ contract GatewayAdminTest is BaseTest {
         tokens[0] = usdc;
 
         uint256 refundBefore = usdc.balanceOf(REFUND_ADDR);
-        gateway.refundVault(params, tokens);
+        gateway.refundVault(params, tokens, new BridgeLandingParams[](0));
         assertGt(usdc.balanceOf(REFUND_ADDR), refundBefore);
     }
 
