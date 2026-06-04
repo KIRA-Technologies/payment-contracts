@@ -171,6 +171,8 @@ struct SwapRoute {
     uint256 amountIn;
     /// Output token the router is expected to credit to the executor (must match signed buy price token).
     IERC20 tokenOut;
+    /// Receives any swap output above `minSwapAmountOut`
+    address surplusRecipient;
 }
 
 /**

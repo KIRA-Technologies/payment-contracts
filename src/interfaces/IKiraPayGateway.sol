@@ -89,6 +89,7 @@ interface IKiraPayGateway {
     error ZeroAttestationSigner();
     error ZeroAccountRegistry();
     error LandingVaultMismatch();
+    error SurplusRecipientMismatch();
 
     /* ================ Events ================ */
 

@@ -172,7 +172,8 @@ abstract contract IntegrationBaseTest is BaseTest {
             data: abi.encodeCall(MockSwapRouter.swap, (address(tokenIn), amountIn, address(tokenOut), amountOut)),
             tokenIn: tokenIn,
             amountIn: amountIn,
-            tokenOut: tokenOut
+            tokenOut: tokenOut,
+            surplusRecipient: address(0)
         });
     }
 
@@ -188,7 +189,12 @@ abstract contract IntegrationBaseTest is BaseTest {
         bytes memory swapData
     ) internal view returns (SwapRoute memory) {
         return SwapRoute({
-            router: swapRouterAddr, data: swapData, tokenIn: tokenIn, amountIn: amountIn, tokenOut: tokenOut
+            router: swapRouterAddr,
+            data: swapData,
+            tokenIn: tokenIn,
+            amountIn: amountIn,
+            tokenOut: tokenOut,
+            surplusRecipient: address(0)
         });
     }
 

@@ -215,7 +215,8 @@ contract VaultCrossChainTest is BaseTest {
             data: abi.encodeCall(mockRouter.swap, (address(weth), paidAmount, address(usdc), bridgeOut)),
             tokenIn: weth,
             amountIn: paidAmount,
-            tokenOut: usdc
+            tokenOut: usdc,
+            surplusRecipient: address(0)
         });
         PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
         PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
@@ -929,7 +930,8 @@ contract VaultCrossChainTest is BaseTest {
             data: abi.encodeCall(mockRouter.swap, (address(usdc), bridgeAmount, address(weth), wethAmount)),
             tokenIn: usdc,
             amountIn: bridgeAmount,
-            tokenOut: weth
+            tokenOut: weth,
+            surplusRecipient: address(0)
         });
         PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
         PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
@@ -949,6 +951,127 @@ contract VaultCrossChainTest is BaseTest {
         );
 
         assertGe(weth.balanceOf(RECIPIENT), recipientBefore + wethAmount);
+    }
+
+    // Fast-finisher fronts WETH; bridge delivers USDC; claim swaps USDC→WETH.
+    // FF must receive exactly minSwapAmountOut; swap surplus above that goes to params.toAddress.
+    function test_claimVaultTransfer_withFastFinish_withSwap_repaysRelayerExactAndSurplusToRecipient() public {
+        uint256 bridgeAmount = 3000e6; // USDC delivered by bridge
+        uint256 routerOut = 1.1e18; // WETH router produces (above min)
+        // minSwapAmountOut = 3000e6 * 1e18 * (10_000-100) * 1e12 / (3000e18 * 10_000) = 0.99e18
+        uint256 expectedFFRepay = 0.99e18;
+
+        ReusableVaultParams memory params = _makeVaultParams(weth);
+        address vaultAddr = address(vaultFactory.createReusableVault(params));
+        BridgeLandingParams memory landing = _makeLandingParams(vaultAddr, bytes32(uint256(50)), usdc, bridgeAmount);
+
+        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+        PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
+
+        // Fast-finish: relayer fronts WETH to recipient.
+        vm.prank(RELAYER);
+        gateway.fastFinishVaultTransfer(
+            landing,
+            params,
+            FastFinishVaultTransferParams({
+                amountToDeliver: 1e18,
+                bridgeTokenOutPrice: usdcPrice,
+                toTokenPrice: wethPrice,
+                attestation: _vaultAttestation(params, block.timestamp + 365 days)
+            })
+        );
+
+        // Bridge delivers USDC to landing; fund router with surplus WETH.
+        _deal(usdc, _computeLandingAddr(landing), bridgeAmount);
+        weth.mint(address(mockRouter), routerOut);
+
+        uint256 relayerWethBefore = weth.balanceOf(RELAYER);
+        uint256 recipientWethBefore = weth.balanceOf(RECIPIENT);
+
+        // Pre-compute route data to avoid stack-too-deep in struct literal.
+        bytes memory swapData = abi.encodeCall(mockRouter.swap, (address(usdc), bridgeAmount, address(weth), routerOut));
+        SwapRoute memory route = SwapRoute({
+            router: address(mockRouter),
+            data: swapData,
+            tokenIn: usdc,
+            amountIn: bridgeAmount,
+            tokenOut: weth,
+            surplusRecipient: params.toAddress
+        });
+
+        vm.prank(RELAYER);
+        gateway.claimVaultTransfer(
+            landing,
+            params,
+            ClaimVaultTransferParams({
+                bridgeTokenOutPrice: usdcPrice,
+                toTokenPrice: wethPrice,
+                swapRoute: route,
+                attestation: _vaultAttestation(params, block.timestamp + 365 days)
+            })
+        );
+
+        // FF repaid exactly minSwapAmountOut; swap surplus goes to vault recipient.
+        assertEq(weth.balanceOf(RELAYER) - relayerWethBefore, expectedFFRepay);
+        assertEq(weth.balanceOf(RECIPIENT) - recipientWethBefore, routerOut - expectedFFRepay);
+    }
+
+    // surplusRecipient must equal params.toAddress when a fast-finisher is present.
+    function test_claimVaultTransfer_withFastFinish_withSwap_wrongSurplusRecipient_reverts() public {
+        uint256 bridgeAmount = 3000e6;
+
+        ReusableVaultParams memory params = ReusableVaultParams({
+            toChainId: block.chainid,
+            accountId: ACCOUNT_ID,
+            toToken: weth,
+            toAddress: RECIPIENT,
+            refundAddress: REFUND_ADDR,
+            finalCallData: "",
+            expiresAt: block.timestamp + 1 hours
+        });
+        address vaultAddr = address(vaultFactory.createReusableVault(params));
+
+        BridgeLandingParams memory landing = _makeLandingParams(vaultAddr, bytes32(uint256(51)), usdc, bridgeAmount);
+        address landingAddr = _computeLandingAddr(landing);
+
+        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+        PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
+
+        vm.prank(RELAYER);
+        gateway.fastFinishVaultTransfer(
+            landing,
+            params,
+            FastFinishVaultTransferParams({
+                amountToDeliver: 1e18,
+                bridgeTokenOutPrice: usdcPrice,
+                toTokenPrice: wethPrice,
+                attestation: _vaultAttestation(params, block.timestamp + 365 days)
+            })
+        );
+
+        _deal(usdc, landingAddr, bridgeAmount);
+
+        SwapRoute memory route = SwapRoute({
+            router: address(mockRouter),
+            data: abi.encodeCall(mockRouter.swap, (address(usdc), bridgeAmount, address(weth), 1e18)),
+            tokenIn: usdc,
+            amountIn: bridgeAmount,
+            tokenOut: weth,
+            surplusRecipient: REFUND_ADDR // wrong — must be params.toAddress (RECIPIENT)
+        });
+
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.SurplusRecipientMismatch.selector);
+        gateway.claimVaultTransfer(
+            landing,
+            params,
+            ClaimVaultTransferParams({
+                bridgeTokenOutPrice: usdcPrice,
+                toTokenPrice: wethPrice,
+                swapRoute: route,
+                attestation: _vaultAttestation(params, block.timestamp + 365 days)
+            })
+        );
     }
 
     function test_claimVaultTransfer_withSwap_tokenMismatch_reverts() public {

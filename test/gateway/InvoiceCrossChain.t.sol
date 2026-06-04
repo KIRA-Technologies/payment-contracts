@@ -87,7 +87,8 @@ contract InvoiceCrossChainTest is BaseTest {
     }
 
     function _processInvoiceCrossChainSwap(Invoice memory invoice, uint256 amountIn, uint256 bridgeOut) internal {
-        SwapRoute memory route = _makeSwapRoute(weth, amountIn, usdc, bridgeOut);
+        // Cross-chain: no final call at source; surplusRecipient = payer's refund address.
+        SwapRoute memory route = _makeSwapRoute(weth, amountIn, usdc, bridgeOut, invoice.recipientAddress);
         PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
         PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
         bytes memory attestation = _invoiceAttestation(invoice, block.timestamp + 365 days);
@@ -483,8 +484,8 @@ contract InvoiceCrossChainTest is BaseTest {
         address vaultAddr = invoiceFactory.getInvoiceAddress(invoice);
         _deal(usdc, vaultAddr, bridgeAmount);
 
-        // Swap route: USDC → WETH
-        SwapRoute memory route = _makeSwapRoute(usdc, bridgeAmount, weth, wethAmount);
+        // Swap route: USDC → WETH (no fast-finisher; surplus goes to invoice recipient)
+        SwapRoute memory route = _makeSwapRoute(usdc, bridgeAmount, weth, wethAmount, RECIPIENT);
         PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
         PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
 
@@ -592,7 +593,8 @@ contract InvoiceCrossChainTest is BaseTest {
         _deal(bridgeToken, vaultAddr, bridgeAmount);
 
         // Swap route: bridgeToken → USDC (invoice.toToken), 1:1 since both are USDC-priced.
-        SwapRoute memory route = _makeSwapRoute(bridgeToken, bridgeAmount, usdc, toAmount);
+        // Fast-finisher is set; surplus (if any) goes to the invoice recipient.
+        SwapRoute memory route = _makeSwapRoute(bridgeToken, bridgeAmount, usdc, toAmount, RECIPIENT);
         PriceData memory bridgeTokenPrice = _makePriceData(address(bridgeToken), USDC_PRICE);
         PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
 

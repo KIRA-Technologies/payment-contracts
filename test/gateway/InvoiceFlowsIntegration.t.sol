@@ -104,7 +104,7 @@ contract InvoiceFlowIntegrationTest is IntegrationBaseTest {
     function test_flow_invoice_sameChain_process_withSwap_withFinalCall() public {
         uint256 wethIn = 1e18; // WETH deposited by payer
         uint256 toAmount = 2990e6; // min USDC the invoice specifies for delivery
-        uint256 swapOut = 3000e6; // mock router gives 3000 USDC; 10e6 surplus → refundAddress
+        uint256 swapOut = 3000e6; // mock router gives 3000 USDC; 10e6 surplus → recipientAddress
 
         // Encode payment handler as the delivery destination in finalCallData.
         bytes memory handlerCalldata = abi.encodeCall(MockPaymentHandler.handleERC20, (usdc, toAmount, ""));
@@ -327,7 +327,7 @@ contract InvoiceFlowIntegrationTest is IntegrationBaseTest {
                 bridgeTokenOut: TokenAmount({token: usdc, amount: usdcBridged}),
                 bridgeTokenOutPrice: _makePriceData(address(usdc), USDC_PRICE),
                 toTokenPrice: _makePriceData(address(weth), ETH_PRICE),
-                swapRoute: _makeSwapRoute(usdc, usdcBridged, weth, toAmount),
+                swapRoute: _makeSwapRoute(usdc, usdcBridged, weth, toAmount, RECIPIENT),
                 attestation: destAttestation
             })
         );
@@ -347,7 +347,8 @@ contract InvoiceFlowIntegrationTest is IntegrationBaseTest {
     {
         PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
         PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
-        SwapRoute memory route = _makeSwapRoute(weth, wethIn, usdc, usdcOut);
+        // A fast-finisher is always set before this helper is called; surplus goes to the invoice recipient.
+        SwapRoute memory route = _makeSwapRoute(weth, wethIn, usdc, usdcOut, invoice.recipientAddress);
         vm.prank(RELAYER);
         gateway.processInvoice(
             invoice,
@@ -368,7 +369,8 @@ contract InvoiceFlowIntegrationTest is IntegrationBaseTest {
     function _processInvoiceSwapAndBridge(Invoice memory invoice, uint256 wethIn, uint256 usdcBridged) internal {
         PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
         PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
-        SwapRoute memory route = _makeSwapRoute(weth, wethIn, usdc, usdcBridged);
+        // Cross-chain: no final call at source; surplusRecipient = invoice.recipientAddress (merchant).
+        SwapRoute memory route = _makeSwapRoute(weth, wethIn, usdc, usdcBridged, invoice.recipientAddress);
         bytes memory attestation = _invoiceAttestation(invoice, block.timestamp + 365 days);
         vm.prank(RELAYER);
         gateway.processInvoice(

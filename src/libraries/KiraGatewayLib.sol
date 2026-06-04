@@ -98,8 +98,6 @@ library KiraGatewayLib {
             IKiraPayGateway.TokenMismatch()
         );
 
-        bytes32 accountId = invoice.accountId;
-
         // Get the delivery target (either the fast finisher or the recipient address) and call data.
         address deliveryTarget = params.fastFinisher != address(0) ? params.fastFinisher : invoice.recipientAddress;
         // Get the call data for the final call.
@@ -112,8 +110,18 @@ library KiraGatewayLib {
             require(address(params.swapRoute.tokenIn) == address(params.paymentToken), IKiraPayGateway.TokenMismatch());
             require(address(params.swapRoute.tokenOut) == address(invoice.toToken), IKiraPayGateway.TokenMismatch());
 
-            // Handle the swap and final call.
+            // Validate the surplus recipient
+            if (callData.length == 0) {
+                require(
+                    params.swapRoute.surplusRecipient == invoice.recipientAddress,
+                    IKiraPayGateway.SurplusRecipientMismatch()
+                );
+            }
+
+            uint256 toAmount = invoice.toAmount;
             bool collectFee = params.fastFinisher == address(0);
+            bytes32 accountId = invoice.accountId;
+
             (, finalCallSuccess) = _handleSwapAndFinalCall(
                 cfg,
                 params.paymentTokenPrice,
@@ -121,7 +129,7 @@ library KiraGatewayLib {
                 params.swapRoute,
                 params.availableAmount,
                 deliveryTarget,
-                invoice.toAmount,
+                toAmount,
                 callData,
                 true,
                 collectFee,
@@ -136,7 +144,7 @@ library KiraGatewayLib {
             // Collect the protocol fee if no fast finisher.
             uint256 netAmount = invoice.toAmount;
             if (params.fastFinisher == address(0)) {
-                netAmount = collectFeeFromGateway(cfg, invoice.toToken, invoice.toAmount, false, accountId);
+                netAmount = collectFeeFromGateway(cfg, invoice.toToken, invoice.toAmount, false, invoice.accountId);
             }
 
             // Deliver the funds to the recipient or to the payment handler.
@@ -181,6 +189,12 @@ library KiraGatewayLib {
             // Sanity checks.
             require(address(params.swapRoute.tokenIn) == address(params.paymentToken), IKiraPayGateway.TokenMismatch());
             require(address(params.swapRoute.tokenOut) == bridgeTokenIn, IKiraPayGateway.TokenMismatch());
+
+            // Validate the surplus recipient
+            require(
+                params.swapRoute.surplusRecipient == invoice.recipientAddress,
+                IKiraPayGateway.SurplusRecipientMismatch()
+            );
 
             // Handle the swap and final call.
             (amountProcessed, finalCallSuccess) = _handleSwapAndFinalCall(
@@ -247,10 +261,18 @@ library KiraGatewayLib {
 
             bool hasFastFinisher = params.fastFinisher != address(0);
             address swapRecipient = hasFastFinisher ? params.fastFinisher : invoice.recipientAddress;
-            bytes32 accountId = invoice.accountId;
             uint256 toAmount = invoice.toAmount;
             uint256 available = params.availableAmount;
             bytes memory callData = hasFastFinisher ? bytes("") : invoice.finalCallData;
+            bool collectFee = !hasFastFinisher;
+            bytes32 accountId = invoice.accountId;
+
+            // Validate the surplus recipient
+            if (callData.length == 0) {
+                require(
+                    swapRoute.surplusRecipient == invoice.recipientAddress, IKiraPayGateway.SurplusRecipientMismatch()
+                );
+            }
 
             (, finalCallSuccess) = _handleSwapAndFinalCall(
                 cfg,
@@ -262,7 +284,7 @@ library KiraGatewayLib {
                 toAmount,
                 callData,
                 true,
-                !hasFastFinisher,
+                collectFee,
                 accountId
             );
             paymentTokenConsumed = swapRoute.amountIn;
@@ -324,6 +346,17 @@ library KiraGatewayLib {
                 address(processParams.swapRoute.tokenOut) == address(params.toToken), IKiraPayGateway.TokenMismatch()
             );
 
+            bytes32 accountId = params.accountId;
+            bool hasFastFinisher = processParams.fastFinisher != address(0);
+
+            // Validate the surplus recipient
+            if (hasFastFinisher) {
+                require(
+                    processParams.swapRoute.surplusRecipient == params.toAddress,
+                    IKiraPayGateway.SurplusRecipientMismatch()
+                );
+            }
+
             // Handle the swap and final call.
             (, finalCallSuccess) = _handleSwapAndFinalCall(
                 cfg,
@@ -334,9 +367,9 @@ library KiraGatewayLib {
                 deliveryTarget,
                 0,
                 callData,
-                false,
-                processParams.fastFinisher == address(0),
-                params.accountId
+                hasFastFinisher, // vault flow reuses the invoice branch: true caps at price floor (FF), false sends full balance
+                !hasFastFinisher,
+                accountId
             );
         } else {
             // ---- No swap ------//
@@ -454,10 +487,13 @@ library KiraGatewayLib {
 
             bool hasFastFinisher = fastFinisher != address(0);
             address swapRecipient = hasFastFinisher ? fastFinisher : params.toAddress;
-            bytes32 accountId = params.accountId;
-            uint256 minDelivery =
-                hasFastFinisher ? (bridgedAmount < bridgeTokenOutAmount ? bridgedAmount : bridgeTokenOutAmount) : 0;
             bytes memory callData = hasFastFinisher ? bytes("") : params.finalCallData;
+            bytes32 accountId = params.accountId;
+
+            // Validate the surplus recipient
+            if (hasFastFinisher) {
+                require(swapRoute.surplusRecipient == params.toAddress, IKiraPayGateway.SurplusRecipientMismatch());
+            }
 
             (, finalCallSuccess) = _handleSwapAndFinalCall(
                 cfg,
@@ -466,9 +502,9 @@ library KiraGatewayLib {
                 swapRoute,
                 bridgedAmount,
                 swapRecipient,
-                minDelivery,
+                0, // minSwapAmountOut: 0 = use price-derived floor in both FF and no-FF paths
                 callData,
-                false,
+                hasFastFinisher, // vault flow reuses the invoice branch: true caps at price floor (FF), false sends full balance
                 !hasFastFinisher,
                 accountId
             );

@@ -570,16 +570,47 @@ abstract contract BaseTest is Test {
     {
         bytes memory data =
             abi.encodeCall(MockSwapRouter.swap, (address(tokenIn), amountIn, address(tokenOut), amountOut));
-        return
-            SwapRoute({
-                router: address(mockRouter), data: data, tokenIn: tokenIn, amountIn: amountIn, tokenOut: tokenOut
-            });
+        return SwapRoute({
+            router: address(mockRouter),
+            data: data,
+            tokenIn: tokenIn,
+            amountIn: amountIn,
+            tokenOut: tokenOut,
+            surplusRecipient: address(0)
+        });
+    }
+
+    /// @notice Builds an ERC20 → ERC20 swap route with an explicit surplusRecipient.
+    ///         Use for invoice paths where KiraGatewayLib validates this field.
+    function _makeSwapRoute(
+        IERC20 tokenIn,
+        uint256 amountIn,
+        IERC20 tokenOut,
+        uint256 amountOut,
+        address surplusRecipient_
+    ) internal view returns (SwapRoute memory) {
+        bytes memory data = abi.encodeCall(
+            MockSwapRouter.swap, (address(tokenIn), amountIn, address(tokenOut), amountOut)
+        );
+        return SwapRoute({
+            router: address(mockRouter),
+            data: data,
+            tokenIn: tokenIn,
+            amountIn: amountIn,
+            tokenOut: tokenOut,
+            surplusRecipient: surplusRecipient_
+        });
     }
 
     /// @notice Empty swap route (no swap).
     function _noSwapRoute() internal pure returns (SwapRoute memory) {
         return SwapRoute({
-            router: address(0), data: "", tokenIn: IERC20(address(0)), amountIn: 0, tokenOut: IERC20(address(0))
+            router: address(0),
+            data: "",
+            tokenIn: IERC20(address(0)),
+            amountIn: 0,
+            tokenOut: IERC20(address(0)),
+            surplusRecipient: address(0)
         });
     }
 

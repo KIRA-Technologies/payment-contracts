@@ -274,7 +274,8 @@ contract VaultFlowIntegrationTest is IntegrationBaseTest {
             data: abi.encodeCall(mockRouter.swap, (address(weth), wethIn, address(usdc), usdcBridged)),
             tokenIn: weth,
             amountIn: wethIn,
-            tokenOut: usdc
+            tokenOut: usdc,
+            surplusRecipient: address(0)
         });
         vm.prank(RELAYER);
         gateway.processVaultTransfer(
@@ -308,7 +309,8 @@ contract VaultFlowIntegrationTest is IntegrationBaseTest {
             data: abi.encodeCall(mockRouter.swap, (address(usdc), usdcBridged, address(weth), wethOut)),
             tokenIn: usdc,
             amountIn: usdcBridged,
-            tokenOut: weth
+            tokenOut: weth,
+            surplusRecipient: address(0)
         });
         vm.prank(RELAYER);
         gateway.claimVaultTransfer(

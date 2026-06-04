@@ -211,7 +211,8 @@ contract InvoiceSameChainTest is BaseTest {
             data: swapData,
             tokenIn: IERC20(address(0)), // native ETH — triggers the {value: amountIn} branch
             amountIn: amountIn,
-            tokenOut: usdc
+            tokenOut: usdc,
+            surplusRecipient: RECIPIENT // no fast-finisher: surplus goes to invoice recipient
         });
 
         PriceData memory ethPrice = _makePriceData(address(0), ETH_PRICE);
@@ -439,7 +440,7 @@ contract InvoiceSameChainTest is BaseTest {
         Invoice memory invoice = _makeInvoice(usdc, 2990e6);
         _depositToInvoice(invoice, weth, deposit);
 
-        SwapRoute memory route = _makeSwapRoute(weth, routeAmountIn, usdc, 2990e6);
+        SwapRoute memory route = _makeSwapRoute(weth, routeAmountIn, usdc, 2990e6, RECIPIENT);
         PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
         PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
 
@@ -468,7 +469,7 @@ contract InvoiceSameChainTest is BaseTest {
         Invoice memory invoice = _makeInvoice(usdc, 100e6);
         _depositToInvoice(invoice, weth, amountIn);
 
-        SwapRoute memory route = _makeSwapRoute(weth, amountIn, usdc, 100e6);
+        SwapRoute memory route = _makeSwapRoute(weth, amountIn, usdc, 100e6, RECIPIENT);
         PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
         PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
 
@@ -652,7 +653,7 @@ contract InvoiceSameChainTest is BaseTest {
         address vaultAddr = invoiceFactory.getInvoiceAddress(invoice);
         _deal(usdc, vaultAddr, bridgeAmount);
 
-        SwapRoute memory route = _makeSwapRoute(usdc, bridgeAmount, weth, swapAmountOut);
+        SwapRoute memory route = _makeSwapRoute(usdc, bridgeAmount, weth, swapAmountOut, RECIPIENT);
         PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
         PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
 
@@ -943,7 +944,7 @@ contract InvoiceSameChainTest is BaseTest {
         Invoice memory invoice = _makeInvoice(usdc, amounts.toAmount);
         _depositToInvoice(invoice, weth, amounts.amountIn);
 
-        SwapRoute memory route = _makeSwapRoute(weth, amounts.amountIn, usdc, amounts.amountOut);
+        SwapRoute memory route = _makeSwapRoute(weth, amounts.amountIn, usdc, amounts.amountOut, RECIPIENT);
         PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
         PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
         bytes memory attestation = _invoiceAttestation(invoice, block.timestamp + 365 days);
@@ -981,7 +982,7 @@ contract InvoiceSameChainTest is BaseTest {
 
     function _assertHandleSwapBuyPriceTokenMismatch(Invoice memory invoice, uint256 amountIn) internal {
         // route.tokenOut = usdc (correct, passes pre-check), buyPrice.token = weth → TokenMismatch in _handleSwapAndFinalCall
-        SwapRoute memory route = _makeSwapRoute(weth, amountIn, usdc, 2990e6);
+        SwapRoute memory route = _makeSwapRoute(weth, amountIn, usdc, 2990e6, RECIPIENT);
         PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
         bytes memory attestation = _invoiceAttestation(invoice, block.timestamp + 365 days);
         vm.prank(RELAYER);
@@ -1002,7 +1003,7 @@ contract InvoiceSameChainTest is BaseTest {
     }
 
     function _assertHandleSwapInvalidSellPrice(Invoice memory invoice, uint256 amountIn) internal {
-        SwapRoute memory route = _makeSwapRoute(weth, amountIn, usdc, 2990e6);
+        SwapRoute memory route = _makeSwapRoute(weth, amountIn, usdc, 2990e6, RECIPIENT);
         PriceData memory staleSellPrice = _makeStalePrice(address(weth), ETH_PRICE);
         PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
         bytes memory attestation = _invoiceAttestation(invoice, block.timestamp + 365 days);
@@ -1024,7 +1025,7 @@ contract InvoiceSameChainTest is BaseTest {
     }
 
     function _assertHandleSwapInvalidBuyPrice(Invoice memory invoice, uint256 amountIn) internal {
-        SwapRoute memory route = _makeSwapRoute(weth, amountIn, usdc, 2990e6);
+        SwapRoute memory route = _makeSwapRoute(weth, amountIn, usdc, 2990e6, RECIPIENT);
         PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
         PriceData memory staleBuyPrice = _makeStalePrice(address(usdc), USDC_PRICE);
         bytes memory attestation = _invoiceAttestation(invoice, block.timestamp + 365 days);
@@ -1054,7 +1055,7 @@ contract InvoiceSameChainTest is BaseTest {
     function _processInvoiceWethToUsdc(Invoice memory invoice, uint256 amountIn, uint256 amountOut) internal {
         PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
         PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
-        SwapRoute memory route = _makeSwapRoute(weth, amountIn, usdc, amountOut);
+        SwapRoute memory route = _makeSwapRoute(weth, amountIn, usdc, amountOut, invoice.recipientAddress);
         bytes memory attestation = _invoiceAttestation(invoice, block.timestamp + 365 days);
         vm.prank(RELAYER);
         gateway.processInvoice(
