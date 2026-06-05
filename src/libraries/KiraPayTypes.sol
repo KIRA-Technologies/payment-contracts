@@ -112,6 +112,11 @@ struct ProcessVaultTransferParams {
     uint256 paidAmount;
     /// Cross-chain destination token/amount; ignored for same-chain no-bridge settlement.
     TokenAmount bridgeTokenOut;
+    /// Cross-chain no-swap: used only for gap-fill; exact amount of `paymentToken` to send into the bridge
+    /// (= paidAmount + bridge fee). Relayer fronts the bridge fee; recovered via overheadFee at claim.
+    /// Cross-chain with-swap: unused. Pass 0.
+    /// Same-chain: unused; pass 0.
+    uint256 bridgeAmountIn;
     /// Unique salt per transfer to derive a deterministic landing address.
     bytes32 relaySalt;
     /// Signed price for `paymentToken`.

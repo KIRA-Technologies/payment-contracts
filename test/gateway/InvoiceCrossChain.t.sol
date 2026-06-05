@@ -203,9 +203,10 @@ contract InvoiceCrossChainTest is BaseTest {
             )
         );
 
-        // bridgeAmountIn > availableAmount → InsufficientAmount
+        // bridgeAmountIn > availableAmount → gap mechanism tries transferFrom(relayer),
+        // but RELAYER has no allowance, so the call reverts at the ERC20 level.
         vm.prank(RELAYER);
-        vm.expectRevert(IKiraPayGateway.InsufficientAmount.selector);
+        vm.expectRevert();
         gateway.processInvoice(
             invoice,
             _processInvoiceParams(

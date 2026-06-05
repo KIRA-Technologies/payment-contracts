@@ -434,31 +434,36 @@ contract InvoiceSameChainTest is BaseTest {
         _assertHandleSwapInvalidBuyPrice(invoice, amountIn);
     }
 
-    function test_processInvoice_withSwap_insufficientAmount_reverts() public {
-        uint256 deposit = 0.5e18; // 0.5 WETH deposited
-        uint256 routeAmountIn = 1e18; // route wants 1 WETH → availableAmount < route.amountIn
+    function test_processInvoice_withSwap_relayerGapCoversShortfall_succeeds() public {
+        // Phase 1 gap mechanism: when swapRoute.amountIn > vault balance, the difference
+        // is pulled atomically from the relayer (msg.sender) via transferFrom.
+        _processInvoice_gap_helper();
+    }
+
+    function _processInvoice_gap_helper() internal {
+        uint256 deposit = 0.5e18;
+        uint256 routeAmountIn = 1e18; // gap = 0.5 WETH from relayer
         Invoice memory invoice = _makeInvoice(usdc, 2990e6);
         _depositToInvoice(invoice, weth, deposit);
 
-        SwapRoute memory route = _makeSwapRoute(weth, routeAmountIn, usdc, 2990e6, RECIPIENT);
-        PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
-        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+        uint256 relayerBalBefore = weth.balanceOf(RELAYER);
 
         vm.prank(RELAYER);
-        vm.expectRevert(IKiraPayGateway.InsufficientAmount.selector);
         gateway.processInvoice(
             invoice,
             _processInvoiceParams(
                 weth,
                 TokenAmount({token: IERC20(address(0)), amount: 0}),
                 0,
-                wethPrice,
-                usdcPrice,
-                route,
+                _makePriceData(address(weth), ETH_PRICE),
+                _makePriceData(address(usdc), USDC_PRICE),
+                _makeSwapRoute(weth, routeAmountIn, usdc, 2990e6, RECIPIENT),
                 "",
                 _invoiceAttestation(invoice, block.timestamp + 365 days)
             )
         );
+
+        assertEq(weth.balanceOf(RELAYER), relayerBalBefore - (routeAmountIn - deposit), "relayer gap not pulled");
     }
 
     function test_processInvoice_slippageTooHigh_reverts() public {

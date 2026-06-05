@@ -711,6 +711,7 @@ abstract contract BaseTest is Test {
             paymentToken: paymentToken,
             paidAmount: paidAmount,
             bridgeTokenOut: bridgeTokenOut,
+            bridgeAmountIn: 0,
             relaySalt: relaySalt,
             paymentTokenPrice: paymentTokenPrice,
             secondTokenPrice: secondTokenPrice,

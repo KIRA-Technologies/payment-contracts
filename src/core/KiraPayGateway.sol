@@ -287,6 +287,19 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         bool finalCallSuccess;
         bool isSameChain = invoice.toChainId == block.chainid;
 
+        // If the route requires more input than the vault balance, pull the difference from the
+        // relayer atomically so downstream logic sees a fully-funded availableAmount.
+        // totalNeeded: with swap → swapRoute.amountIn; same-chain no-swap → invoice.toAmount;
+        //              cross-chain no-swap → bridgeAmountIn.
+        uint256 totalNeeded = params.swapRoute.router != address(0)
+            ? params.swapRoute.amountIn
+            : (isSameChain ? invoice.toAmount : params.bridgeAmountIn);
+        if (totalNeeded > availableAmount) {
+            uint256 gap = totalNeeded - availableAmount;
+            TokenUtils.transferFrom(params.paymentToken, msg.sender, address(this), gap);
+            availableAmount += gap;
+        }
+
         if (isSameChain) {
             //------ SAME CHAIN PAYMENT ------//
 
@@ -487,10 +500,25 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         );
         require(availableAmount == processParams.paidAmount, NotPaidAmount());
 
+        bool isSameChain = vaultParams.toChainId == block.chainid;
+
+        // If the route requires more input than the swept amount, pull the difference from the
+        // relayer atomically so downstream logic sees a fully-funded availableAmount.
+        // totalNeeded: with swap → swapRoute.amountIn; same-chain no-swap → paidAmount (no-op);
+        //              cross-chain no-swap → bridgeAmountIn (exact source-side bridge input).
+        uint256 totalNeeded = processParams.swapRoute.router != address(0)
+            ? processParams.swapRoute.amountIn
+            : (isSameChain ? processParams.paidAmount : processParams.bridgeAmountIn);
+        if (totalNeeded > availableAmount) {
+            uint256 gap = totalNeeded - availableAmount;
+            TokenUtils.transferFrom(processParams.paymentToken, msg.sender, address(this), gap);
+            availableAmount += gap;
+        }
+
         KiraGatewayLib.GatewayConfig memory cfg = _gatewayCfg();
         bool finalCallSuccess;
 
-        if (vaultParams.toChainId == block.chainid) {
+        if (isSameChain) {
             //------ SAME CHAIN PAYMENT ------//
 
             // Landing must not be claimed yet.
@@ -545,9 +573,7 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
 
         emit VaultLifecycleUpdated(
             bytes32(uint256(uint160(address(reusableVault)))),
-            vaultParams.toChainId == block.chainid
-                ? PaymentLifecycleStage.PROCESSED_SAME_CHAIN
-                : PaymentLifecycleStage.PROCESSED_CROSS_CHAIN,
+            isSameChain ? PaymentLifecycleStage.PROCESSED_SAME_CHAIN : PaymentLifecycleStage.PROCESSED_CROSS_CHAIN,
             bytes32(uint256(uint160(landingAddr))),
             vaultParams.accountId,
             finalCallSuccess
