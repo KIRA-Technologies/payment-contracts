@@ -3,7 +3,7 @@
 // https://github.com/daimo-eth/sdk/tree/master/packages/contract
 // Original authors: Daimo, Inc.
 
-pragma solidity ^0.8.28;
+pragma solidity 0.8.28;
 
 struct PriceData {
     address token;

@@ -3,7 +3,7 @@
 // https://github.com/daimo-eth/sdk/tree/master/packages/contract
 // Original authors: Daimo, Inc.
 
-pragma solidity ^0.8.28;
+pragma solidity 0.8.28;
 
 import {ECDSA} from "openzeppelin-contracts/contracts/utils/cryptography/ECDSA.sol";
 import {MessageHashUtils} from "openzeppelin-contracts/contracts/utils/cryptography/MessageHashUtils.sol";
