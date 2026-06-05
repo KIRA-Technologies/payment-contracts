@@ -137,6 +137,8 @@ interface IKiraPayGateway {
     event GatewayPaused(address indexed by);
     event GatewayUnpaused(address indexed by);
     event AttestationSignerUpdated(address indexed oldSigner, address indexed newSigner);
+    event PricerSet(address indexed oldPricer, address indexed newPricer);
+    event DefaultSlippageBpsSet(uint256 indexed oldSlippageBps, uint256 indexed newSlippageBps);
 
     /* ================ View functions ================ */
 

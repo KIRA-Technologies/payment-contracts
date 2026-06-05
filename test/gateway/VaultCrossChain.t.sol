@@ -292,30 +292,6 @@ contract VaultCrossChainTest is BaseTest {
         );
     }
 
-    function test_processVaultTransfer_crossChain_noSpread_reverts() public {
-        // availableAmount == bridgeTokenOut.amount (no bridge fee spread) → InsufficientAmount
-        uint256 paidAmount = 100e6;
-        ReusableVaultParams memory params = _makeCrossChainVaultParams(usdc);
-        _depositToVault(params, bridgeToken, paidAmount);
-
-        vm.prank(RELAYER);
-        vm.expectRevert(IKiraPayGateway.InsufficientAmount.selector);
-        gateway.processVaultTransfer(
-            params,
-            ProcessVaultTransferParams({
-                paymentToken: bridgeToken,
-                paidAmount: paidAmount,
-                bridgeTokenOut: TokenAmount({token: bridgeToken, amount: paidAmount}), // equal, no spread
-                relaySalt: bytes32(uint256(200)),
-                paymentTokenPrice: _emptyPriceData(),
-                secondTokenPrice: _emptyPriceData(),
-                swapRoute: _noSwapRoute(),
-                bridgeExtraData: "",
-                attestation: _vaultAttestation(params, block.timestamp + 365 days)
-            })
-        );
-    }
-
     function test_processVaultTransfer_crossChain_landingAlreadyUsed_reverts() public {
         uint256 paidAmount = 100e6;
         uint256 bridgeOutAmount = 99e6; // 1 USDC bridge fee

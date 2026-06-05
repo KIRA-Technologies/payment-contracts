@@ -192,7 +192,9 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
     /// @inheritdoc IKiraPayGateway
     function setPricer(IKiraPayPricer _pricer) external onlyOwner {
         require(address(_pricer) != address(0), InvalidRecipient());
+        address oldPricer = address(pricer);
         pricer = _pricer;
+        emit PricerSet(oldPricer, address(_pricer));
     }
 
     /// @inheritdoc IKiraPayGateway
@@ -205,7 +207,9 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
     /// @inheritdoc IKiraPayGateway
     function setDefaultSlippageBps(uint256 _slippageBps) external onlyOwner {
         require(_slippageBps <= 10_000, SlippageTooHigh());
+        uint256 oldSlippageBps = defaultSlippageBps;
         defaultSlippageBps = _slippageBps;
+        emit DefaultSlippageBpsSet(oldSlippageBps, _slippageBps);
     }
 
     /// @inheritdoc IKiraPayGateway
@@ -365,7 +369,7 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         KiraGatewayLib.GatewayConfig memory cfg = _gatewayCfg();
 
         // Collect the protocol fee.
-        uint256 netAmount = cfg.collectFeeFromGateway(invoice.toToken, invoice.toAmount, true, invoice.accountId);
+        uint256 netAmount = cfg.collectFeeFromGateway(invoice.toToken, invoice.toAmount, false, invoice.accountId);
 
         // Deliver the funds to the recipient or to the payment handler.
         bool finalCallSuccess = cfg.deliver(invoice.toToken, invoice.recipientAddress, invoice.finalCallData, netAmount);
@@ -592,7 +596,7 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
 
         // Collect the protocol fee.
         uint256 netAmount = cfg.collectFeeFromGateway(
-            vaultParams.toToken, fastFinishParams.amountToDeliver, true, vaultParams.accountId
+            vaultParams.toToken, fastFinishParams.amountToDeliver, false, vaultParams.accountId
         );
 
         // Deliver the funds to the recipient or to the payment handler.
