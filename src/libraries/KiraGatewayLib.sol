@@ -439,11 +439,7 @@ library KiraGatewayLib {
 
             // Confirm no token mismatch.
             require(address(processParams.paymentToken) == bridgeTokenIn, IKiraPayGateway.TokenMismatch());
-            // Input must exceed output.
-            require(
-                processParams.availableAmount > processParams.bridgeTokenOut.amount,
-                IKiraPayGateway.InsufficientAmount()
-            );
+
             // No final call at source side; bridge initiated successfully.
             finalCallSuccess = true;
         }
