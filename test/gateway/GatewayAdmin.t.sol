@@ -218,7 +218,7 @@ contract GatewayAdminTest is BaseTest {
         Invoice memory invoice = _makeInvoice(usdc, 100e6);
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.ContractPaused.selector);
-        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days), 0);
     }
 
     function test_paused_claimInvoice_reverts() public {
@@ -400,7 +400,7 @@ contract GatewayAdminTest is BaseTest {
         Invoice memory invoice = _makeInvoice(usdc, 100e6);
         vm.prank(makeAddr("notRelayer"));
         vm.expectRevert(IKiraPayGateway.NotRelayer.selector);
-        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days), 0);
     }
 
     function test_processVaultTransfer_notRelayer_reverts() public {

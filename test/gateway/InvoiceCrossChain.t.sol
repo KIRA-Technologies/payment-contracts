@@ -441,7 +441,7 @@ contract InvoiceCrossChainTest is BaseTest {
 
         // 1. Relayer fast-finishes
         vm.prank(RELAYER);
-        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days), 0);
 
         uint256 relayerBefore = usdc.balanceOf(RELAYER);
 
@@ -518,7 +518,7 @@ contract InvoiceCrossChainTest is BaseTest {
 
         // Relayer fast-finishes: fronts toAmount to the recipient immediately.
         vm.prank(RELAYER);
-        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days), 0);
 
         // Bridge delivers less than toAmount to the invoice vault.
         address vaultAddr = invoiceFactory.getInvoiceAddress(invoice);
@@ -552,7 +552,7 @@ contract InvoiceCrossChainTest is BaseTest {
         // Invoice requests USDC; relayer fast-finishes, fronting USDC to recipient.
         Invoice memory invoice = _makeInvoice(usdc, toAmount);
         vm.prank(RELAYER);
-        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days), 0);
 
         // Bridge delivers weth (a different token) to the invoice vault.
         address vaultAddr = invoiceFactory.getInvoiceAddress(invoice);
@@ -584,7 +584,7 @@ contract InvoiceCrossChainTest is BaseTest {
         Invoice memory invoice = _makeInvoice(usdc, toAmount);
         bytes32 invoiceHash = keccak256(abi.encode(invoice));
         vm.prank(RELAYER);
-        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days), 0);
 
         uint256 relayerUsdcBefore = usdc.balanceOf(RELAYER);
         uint256 relayerBridgeTokenBefore = bridgeToken.balanceOf(RELAYER);
@@ -655,7 +655,7 @@ contract InvoiceCrossChainTest is BaseTest {
 
         // Relayer fast-finishes: fronts toAmount to the recipient.
         vm.prank(RELAYER);
-        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days), 0);
 
         // Bridge delivers strandedAmount to the vault (underdelivery; claimInvoice still works
         // now, but refundInvoice must also be available as a fallback after expiry).

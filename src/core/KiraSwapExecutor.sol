@@ -140,6 +140,7 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
             // If the fee collection is enabled, collect the fee from the executor.
             if (params.collectFee) {
                 feeCollected = _collectFeeFromExecutor(params.route.tokenOut, amountToProcess, params.accountId);
+                require(feeCollected <= amountToProcess, FeeTooHigh());
                 amountToProcess -= feeCollected;
             }
 
@@ -172,7 +173,9 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
             amountToProcess = balanceAfter;
             // Get the fee collected from the executor.
             if (params.collectFee) {
-                amountToProcess -= _collectFeeFromExecutor(params.route.tokenOut, amountToProcess, params.accountId);
+                uint256 vaultFee = _collectFeeFromExecutor(params.route.tokenOut, amountToProcess, params.accountId);
+                require(vaultFee <= amountToProcess, FeeTooHigh());
+                amountToProcess -= vaultFee;
             }
 
             if (params.finalCallData.length > 0) {

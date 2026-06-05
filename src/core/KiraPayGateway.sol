@@ -361,7 +361,7 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
     }
 
     /// @inheritdoc IKiraPayGateway
-    function fastFinishInvoice(Invoice calldata invoice, bytes calldata attestation)
+    function fastFinishInvoice(Invoice calldata invoice, bytes calldata attestation, uint256 overheadFee)
         external
         onlyRelayer
         whenNotPaused
@@ -381,8 +381,11 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         TokenUtils.transferFrom(invoice.toToken, msg.sender, address(this), invoice.toAmount);
         KiraGatewayLib.GatewayConfig memory cfg = _gatewayCfg();
 
-        // Collect the protocol fee.
-        uint256 netAmount = cfg.collectFeeFromGateway(invoice.toToken, invoice.toAmount, false, invoice.accountId);
+        // isRouted derived from overheadFee presence
+        // overheadFee covers relayer-estimated swap/bridge costs borne by the user
+        uint256 netAmount = cfg.collectFeeFromGateway(
+            invoice.toToken, invoice.toAmount, overheadFee > 0, invoice.accountId, overheadFee
+        );
 
         // Deliver the funds to the recipient or to the payment handler.
         bool finalCallSuccess = cfg.deliver(invoice.toToken, invoice.recipientAddress, invoice.finalCallData, netAmount);
@@ -620,9 +623,14 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         // Pull toToken from relayer and deliver to recipient.
         TokenUtils.transferFrom(vaultParams.toToken, msg.sender, address(this), fastFinishParams.amountToDeliver);
 
-        // Collect the protocol fee.
+        // isRouted derived from overheadFee presence
+        // overheadFee covers relayer-estimated swap/bridge costs borne by the user
         uint256 netAmount = cfg.collectFeeFromGateway(
-            vaultParams.toToken, fastFinishParams.amountToDeliver, false, vaultParams.accountId
+            vaultParams.toToken,
+            fastFinishParams.amountToDeliver,
+            fastFinishParams.overheadFee > 0,
+            vaultParams.accountId,
+            fastFinishParams.overheadFee
         );
 
         // Deliver the funds to the recipient or to the payment handler.

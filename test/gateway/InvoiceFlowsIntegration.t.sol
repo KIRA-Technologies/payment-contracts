@@ -81,7 +81,7 @@ contract InvoiceFlowIntegrationTest is IntegrationBaseTest {
         uint256 recipientBefore = usdc.balanceOf(RECIPIENT);
         uint256 relayerBefore = usdc.balanceOf(RELAYER);
         vm.prank(RELAYER);
-        gateway.fastFinishInvoice(invoice, attestation);
+        gateway.fastFinishInvoice(invoice, attestation, 0);
 
         assertEq(usdc.balanceOf(RECIPIENT), recipientBefore + toAmount);
         assertEq(gateway.invoiceFastFinisher(invoiceHash), RELAYER);
@@ -202,7 +202,7 @@ contract InvoiceFlowIntegrationTest is IntegrationBaseTest {
 
         // 5. Relayer fast-finishes on destination: delivers toAmount to recipient immediately.
         vm.prank(RELAYER);
-        gateway.fastFinishInvoice(invoice, destAttestation);
+        gateway.fastFinishInvoice(invoice, destAttestation, 0);
         assertEq(IERC20(address(bridgeToken)).balanceOf(RECIPIENT), recipientBefore + toAmount);
 
         // 6. Bridge delivers: fund vault with bridgeToken (simulates cross-chain transfer arriving).

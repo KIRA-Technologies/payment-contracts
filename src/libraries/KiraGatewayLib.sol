@@ -599,7 +599,9 @@ library KiraGatewayLib {
     ) internal returns (uint256 netAmount) {
         netAmount = amountBeforeFee;
         if (address(cfg.feeManager) == address(0)) return netAmount;
-        uint256 fee = cfg.feeManager.computeFee(amountBeforeFee, isRouted, accountId);
+        // compute the protocol fee
+        uint256 protocolFee = cfg.feeManager.computeFee(amountBeforeFee, isRouted, accountId);
+        uint256 fee = protocolFee + overheadFee;
         if (fee == 0) return netAmount;
         TokenUtils.transfer(token, payable(address(cfg.feeManager)), fee);
         netAmount = amountBeforeFee - fee;

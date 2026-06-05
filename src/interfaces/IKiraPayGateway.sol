@@ -90,6 +90,7 @@ interface IKiraPayGateway {
     error ZeroAccountRegistry();
     error LandingVaultMismatch();
     error SurplusRecipientMismatch();
+    error FeeTooHigh();
 
     /* ================ Events ================ */
 
@@ -378,6 +379,11 @@ interface IKiraPayGateway {
      *         without waiting for bridge settlement. The relayer is repaid at claimInvoice with the bridged funds.
      * @param invoice      The invoice to fast-finish. Must not be claimed or already fast-finished.
      * @param attestation  Same encoding as `processInvoice` attestation.
+     * @param overheadFee  Swap and bridge fee estimate (in invoice.toToken) borne by the merchant.
+     *                     Pass 0 for direct same-chain no-swap deliveries.
+     *                     When non-zero, isRouted = true is used for on-chain protocol fee computation,
+     *                     and overheadFee is added to the protocol fee before deducting from delivery.
+     *                     Must be strictly less than invoice.toAmount.
      * @dev Fast-finish is supported for both same-chain and cross-chain invoices, with different expected sequencing:
      *      - Same-chain fast-finish: `fastFinishInvoice()` should be called before `processInvoice()`;
      *        repayment occurs in `processInvoice()` from source-side vault funds.
@@ -386,7 +392,7 @@ interface IKiraPayGateway {
      * @dev Same-chain fast-finish is usually only economically meaningful when a swap is required or for
      *      thin/rare tokens where Kira relayer liquidity can provide faster fulfillment.
      */
-    function fastFinishInvoice(Invoice calldata invoice, bytes calldata attestation) external;
+    function fastFinishInvoice(Invoice calldata invoice, bytes calldata attestation, uint256 overheadFee) external;
 
     /**
      * @notice DESTINATION CHAIN. Pulls bridged funds from the invoice vault, then

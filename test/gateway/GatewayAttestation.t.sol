@@ -190,7 +190,7 @@ contract GatewayAttestationTest is BaseTest {
 
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.InvalidAttestation.selector);
-        gateway.fastFinishInvoice(invoice, wrongAttestation);
+        gateway.fastFinishInvoice(invoice, wrongAttestation, 0);
     }
 
     function test_claimInvoice_wrongSigner_reverts() public {

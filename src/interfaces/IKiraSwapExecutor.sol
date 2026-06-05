@@ -43,6 +43,7 @@ interface IKiraSwapExecutor {
     error HandlerNotApproved();
     error SwapFailed();
     error InsufficientOutput();
+    error FeeTooHigh();
 
     /* ================ Events ================ */
 

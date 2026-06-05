@@ -474,6 +474,7 @@ contract VaultCrossChainTest is BaseTest {
             params,
             FastFinishVaultTransferParams({
                 amountToDeliver: toAmount,
+                overheadFee: 0,
                 bridgeTokenOutPrice: usdcPrice,
                 toTokenPrice: usdcPrice,
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
@@ -513,6 +514,7 @@ contract VaultCrossChainTest is BaseTest {
             params,
             FastFinishVaultTransferParams({
                 amountToDeliver: bridgeAmount,
+                overheadFee: 0,
                 bridgeTokenOutPrice: usdcPrice,
                 toTokenPrice: usdcPrice,
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
@@ -534,6 +536,7 @@ contract VaultCrossChainTest is BaseTest {
             params,
             FastFinishVaultTransferParams({
                 amountToDeliver: 100e6,
+                overheadFee: 0,
                 bridgeTokenOutPrice: usdcPrice,
                 toTokenPrice: usdcPrice,
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
@@ -556,6 +559,7 @@ contract VaultCrossChainTest is BaseTest {
             params,
             FastFinishVaultTransferParams({
                 amountToDeliver: 100e6,
+                overheadFee: 0,
                 bridgeTokenOutPrice: usdcPrice,
                 toTokenPrice: usdcPrice,
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
@@ -580,6 +584,7 @@ contract VaultCrossChainTest is BaseTest {
             params,
             FastFinishVaultTransferParams({
                 amountToDeliver: bridgeAmount,
+                overheadFee: 0,
                 bridgeTokenOutPrice: usdcPrice,
                 toTokenPrice: usdcPrice,
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
@@ -601,6 +606,7 @@ contract VaultCrossChainTest is BaseTest {
             params,
             FastFinishVaultTransferParams({
                 amountToDeliver: bridgeAmount,
+                overheadFee: 0,
                 bridgeTokenOutPrice: usdcPrice,
                 toTokenPrice: usdcPrice,
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
@@ -614,6 +620,7 @@ contract VaultCrossChainTest is BaseTest {
             params,
             FastFinishVaultTransferParams({
                 amountToDeliver: bridgeAmount,
+                overheadFee: 0,
                 bridgeTokenOutPrice: usdcPrice,
                 toTokenPrice: usdcPrice,
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
@@ -652,6 +659,7 @@ contract VaultCrossChainTest is BaseTest {
             params,
             FastFinishVaultTransferParams({
                 amountToDeliver: bridgeAmount,
+                overheadFee: 0,
                 bridgeTokenOutPrice: usdcPrice,
                 toTokenPrice: usdcPrice,
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
@@ -676,6 +684,7 @@ contract VaultCrossChainTest is BaseTest {
             params,
             FastFinishVaultTransferParams({
                 amountToDeliver: tooLittle,
+                overheadFee: 0,
                 bridgeTokenOutPrice: usdcPrice,
                 toTokenPrice: usdcPrice,
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
@@ -698,6 +707,7 @@ contract VaultCrossChainTest is BaseTest {
             params,
             FastFinishVaultTransferParams({
                 amountToDeliver: bridgeAmount,
+                overheadFee: 0,
                 bridgeTokenOutPrice: _makePriceData(address(weth), ETH_PRICE), // wrong: weth ≠ usdc
                 toTokenPrice: _makePriceData(address(usdc), USDC_PRICE),
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
@@ -720,6 +730,7 @@ contract VaultCrossChainTest is BaseTest {
             params,
             FastFinishVaultTransferParams({
                 amountToDeliver: bridgeAmount,
+                overheadFee: 0,
                 bridgeTokenOutPrice: _makePriceData(address(usdc), USDC_PRICE),
                 toTokenPrice: _makePriceData(address(weth), ETH_PRICE), // wrong: weth ≠ usdc
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
@@ -757,6 +768,7 @@ contract VaultCrossChainTest is BaseTest {
             params,
             FastFinishVaultTransferParams({
                 amountToDeliver: bridgeAmount,
+                overheadFee: 0,
                 bridgeTokenOutPrice: staleUsdcPrice,
                 toTokenPrice: usdcPrice,
                 attestation: attestation
@@ -779,6 +791,7 @@ contract VaultCrossChainTest is BaseTest {
             params,
             FastFinishVaultTransferParams({
                 amountToDeliver: bridgeAmount,
+                overheadFee: 0,
                 bridgeTokenOutPrice: usdcPrice,
                 toTokenPrice: staleUsdcPrice,
                 attestation: attestation
@@ -866,6 +879,7 @@ contract VaultCrossChainTest is BaseTest {
             params,
             FastFinishVaultTransferParams({
                 amountToDeliver: bridgeAmount,
+                overheadFee: 0,
                 bridgeTokenOutPrice: usdcPrice,
                 toTokenPrice: usdcPrice,
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
@@ -965,6 +979,7 @@ contract VaultCrossChainTest is BaseTest {
             params,
             FastFinishVaultTransferParams({
                 amountToDeliver: 1e18,
+                overheadFee: 0,
                 bridgeTokenOutPrice: usdcPrice,
                 toTokenPrice: wethPrice,
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
@@ -1033,6 +1048,7 @@ contract VaultCrossChainTest is BaseTest {
             params,
             FastFinishVaultTransferParams({
                 amountToDeliver: 1e18,
+                overheadFee: 0,
                 bridgeTokenOutPrice: usdcPrice,
                 toTokenPrice: wethPrice,
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
@@ -1303,6 +1319,7 @@ contract VaultCrossChainTest is BaseTest {
             params,
             FastFinishVaultTransferParams({
                 amountToDeliver: toAmount,
+                overheadFee: 0,
                 bridgeTokenOutPrice: usdcPrice,
                 toTokenPrice: usdcPrice,
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
@@ -1345,6 +1362,7 @@ contract VaultCrossChainTest is BaseTest {
             params,
             FastFinishVaultTransferParams({
                 amountToDeliver: toAmount,
+                overheadFee: 0,
                 bridgeTokenOutPrice: usdcPrice,
                 toTokenPrice: usdcPrice,
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
@@ -1403,6 +1421,7 @@ contract VaultCrossChainTest is BaseTest {
             params,
             FastFinishVaultTransferParams({
                 amountToDeliver: toAmount,
+                overheadFee: 0,
                 bridgeTokenOutPrice: usdcPrice,
                 toTokenPrice: usdcPrice,
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
@@ -1454,6 +1473,7 @@ contract VaultCrossChainTest is BaseTest {
             params,
             FastFinishVaultTransferParams({
                 amountToDeliver: toAmount,
+                overheadFee: 0,
                 bridgeTokenOutPrice: usdcPrice,
                 toTokenPrice: usdcPrice,
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)

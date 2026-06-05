@@ -167,6 +167,7 @@ contract VaultFlowIntegrationTest is IntegrationBaseTest {
             params,
             FastFinishVaultTransferParams({
                 amountToDeliver: bridgeDelivered,
+                overheadFee: 0,
                 bridgeTokenOutPrice: bridgeTokenPrice,
                 toTokenPrice: bridgeTokenPrice, // toToken = bridgeToken, same price
                 attestation: destAttestation

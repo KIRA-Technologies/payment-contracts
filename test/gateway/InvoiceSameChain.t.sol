@@ -510,7 +510,7 @@ contract InvoiceSameChainTest is BaseTest {
         emit IKiraPayGateway.InvoiceLifecycleUpdated(
             invoiceHash, PaymentLifecycleStage.FAST_FINISHED, ACCOUNT_ID, false
         );
-        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days), 0);
 
         // Recipient received payment from relayer
         assertEq(usdc.balanceOf(RECIPIENT), recipientBefore + toAmount);
@@ -523,7 +523,7 @@ contract InvoiceSameChainTest is BaseTest {
         bytes32 invoiceHash = keccak256(abi.encode(invoice));
 
         vm.prank(RELAYER);
-        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days), 0);
 
         assertEq(gateway.invoiceFastFinisher(invoiceHash), RELAYER);
     }
@@ -534,7 +534,7 @@ contract InvoiceSameChainTest is BaseTest {
 
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.WrongChain.selector);
-        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days), 0);
     }
 
     function test_fastFinishInvoice_expired_reverts() public {
@@ -546,18 +546,18 @@ contract InvoiceSameChainTest is BaseTest {
 
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.InvoiceExpired.selector);
-        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days), 0);
     }
 
     function test_fastFinishInvoice_alreadyFastFinished_reverts() public {
         Invoice memory invoice = _makeInvoice(usdc, 100e6);
 
         vm.prank(RELAYER);
-        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days), 0);
 
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.InvoiceAlreadyFastFinished.selector);
-        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days), 0);
     }
 
     function test_fastFinishInvoice_alreadyClaimed_reverts() public {
@@ -573,7 +573,7 @@ contract InvoiceSameChainTest is BaseTest {
         // Now fastFinish should fail because it's already COMPLETE
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.InvoiceAlreadyClaimed.selector);
-        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days), 0);
     }
 
     /* ================ claimInvoice — no fast finish ================ */
@@ -613,7 +613,7 @@ contract InvoiceSameChainTest is BaseTest {
 
         // Fast-finish first
         vm.prank(RELAYER);
-        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days), 0);
 
         // Bridge delivers funds to vault
         address vaultAddr = invoiceFactory.getInvoiceAddress(invoice);

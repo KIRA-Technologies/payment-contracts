@@ -153,6 +153,10 @@ struct ClaimVaultTransferParams {
 struct FastFinishVaultTransferParams {
     /// Amount of `params.toToken` the relayer delivers immediately.
     uint256 amountToDeliver;
+    /// Swap and bridge fee estimate (in `params.toToken`) borne by the merchant.
+    /// Pass 0 for direct same-chain no-swap deliveries.
+    /// When non-zero, `isRouted = true` is applied to the on-chain protocol fee computation.
+    uint256 overheadFee;
     /// Signed price for `landing.bridgeTokenOut.token`.
     PriceData bridgeTokenOutPrice;
     /// Signed price for `params.toToken`.
