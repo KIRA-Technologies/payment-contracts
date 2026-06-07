@@ -189,6 +189,7 @@ contract VaultFlowIntegrationTest is IntegrationBaseTest {
                 bridgeTokenOutPrice: _emptyPriceData(),
                 toTokenPrice: _emptyPriceData(),
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 attestation: destAttestation
             })
         );
@@ -321,6 +322,7 @@ contract VaultFlowIntegrationTest is IntegrationBaseTest {
                 bridgeTokenOutPrice: usdcPrice,
                 toTokenPrice: wethPrice,
                 swapRoute: route,
+                overheadFee: 0,
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
             })
         );

@@ -236,6 +236,7 @@ contract GatewayAdminTest is BaseTest {
                 bridgeTokenOutPrice: _emptyPriceData(),
                 toTokenPrice: _emptyPriceData(),
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 attestation: _invoiceAttestation(invoice, block.timestamp + 365 days)
             })
         );
@@ -277,6 +278,7 @@ contract GatewayAdminTest is BaseTest {
                 paymentTokenPrice: _emptyPriceData(),
                 secondTokenPrice: _emptyPriceData(),
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 bridgeExtraData: "",
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
             })
@@ -419,6 +421,7 @@ contract GatewayAdminTest is BaseTest {
                 paymentTokenPrice: _emptyPriceData(),
                 secondTokenPrice: _emptyPriceData(),
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 bridgeExtraData: "",
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
             })

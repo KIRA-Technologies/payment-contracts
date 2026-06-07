@@ -81,14 +81,20 @@ contract InvoiceCrossChainTest is BaseTest {
         bytes32 invoiceHash = keccak256(abi.encode(invoice));
         _depositToInvoice(invoice, weth, amountIn);
 
-        _processInvoiceCrossChainSwap(invoice, amountIn, bridgeOut);
+        _processInvoiceCrossChainSwap(invoice, amountIn, bridgeOut, bridgeOut);
 
         assertEq(uint256(gateway.invoiceStates(invoiceHash)), uint256(InvoiceState.PROCESSING));
     }
 
-    function _processInvoiceCrossChainSwap(Invoice memory invoice, uint256 amountIn, uint256 bridgeOut) internal {
-        // Cross-chain: no final call at source; surplusRecipient = payer's refund address.
-        SwapRoute memory route = _makeSwapRoute(weth, amountIn, usdc, bridgeOut, invoice.recipientAddress);
+    /// @param swapAmountOut Amount the mock router will return (may exceed bridgeOut to simulate surplus).
+    /// @param bridgeOut     Exact bridge input required; passed as bridgeAmountIn and TokenAmount.amount.
+    function _processInvoiceCrossChainSwap(
+        Invoice memory invoice,
+        uint256 amountIn,
+        uint256 swapAmountOut,
+        uint256 bridgeOut
+    ) internal {
+        SwapRoute memory route = _makeSwapRoute(weth, amountIn, usdc, swapAmountOut, invoice.recipientAddress);
         PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
         PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
         bytes memory attestation = _invoiceAttestation(invoice, block.timestamp + 365 days);
@@ -106,6 +112,29 @@ contract InvoiceCrossChainTest is BaseTest {
                 attestation
             )
         );
+    }
+
+    // Regression: swap surplus must go to invoice.recipientAddress, not be over-bridged.
+    // Before the fix, _swapToBridge used isInvoice=false which swept the full swap output
+    // to the gateway and passed balanceAfter to _bridgeOut instead of bridgeAmountIn.
+    function test_processInvoice_crossChain_withSwap_surplus_routesToRecipient() public {
+        uint256 bridgeOut = 3000e6;
+        uint256 surplus = 100e6; // DEX returns 100 USDC more than the bridge needs
+
+        mockAdapter.setBridgeToken(address(usdc));
+
+        Invoice memory invoice = _makeCrossChainInvoice(IERC20(makeAddr("destToken")), 50e18);
+        _depositToInvoice(invoice, weth, 1e18);
+
+        uint256 recipientBefore = usdc.balanceOf(invoice.recipientAddress);
+        uint256 adapterBefore = usdc.balanceOf(address(mockAdapter));
+
+        _processInvoiceCrossChainSwap(invoice, 1e18, bridgeOut + surplus, bridgeOut);
+
+        // Exactly bridgeOut was bridged — not bridgeOut + surplus.
+        assertEq(usdc.balanceOf(address(mockAdapter)) - adapterBefore, bridgeOut, "over-bridged");
+        // Surplus went to invoice.recipientAddress, not stranded in gateway.
+        assertEq(usdc.balanceOf(invoice.recipientAddress) - recipientBefore, surplus, "surplus not routed");
     }
 
     function test_processInvoice_crossChain_noSwap_bridgesTokens() public {
@@ -426,6 +455,7 @@ contract InvoiceCrossChainTest is BaseTest {
                 bridgeTokenOutPrice: _emptyPriceData(),
                 toTokenPrice: _emptyPriceData(),
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 attestation: _invoiceAttestation(invoice, block.timestamp + 365 days)
             })
         );
@@ -458,6 +488,7 @@ contract InvoiceCrossChainTest is BaseTest {
                 bridgeTokenOutPrice: _emptyPriceData(),
                 toTokenPrice: _emptyPriceData(),
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 attestation: _invoiceAttestation(invoice, block.timestamp + 365 days)
             })
         );
@@ -500,6 +531,7 @@ contract InvoiceCrossChainTest is BaseTest {
                 bridgeTokenOutPrice: usdcPrice,
                 toTokenPrice: wethPrice,
                 swapRoute: route,
+                overheadFee: 0,
                 attestation: _invoiceAttestation(invoice, block.timestamp + 365 days)
             })
         );
@@ -535,6 +567,7 @@ contract InvoiceCrossChainTest is BaseTest {
                 bridgeTokenOutPrice: _emptyPriceData(),
                 toTokenPrice: _emptyPriceData(),
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 attestation: _invoiceAttestation(invoice, block.timestamp + 365 days)
             })
         );
@@ -568,6 +601,7 @@ contract InvoiceCrossChainTest is BaseTest {
                 bridgeTokenOutPrice: _emptyPriceData(),
                 toTokenPrice: _emptyPriceData(),
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 attestation: _invoiceAttestation(invoice, block.timestamp + 365 days)
             })
         );
@@ -607,6 +641,7 @@ contract InvoiceCrossChainTest is BaseTest {
                 bridgeTokenOutPrice: bridgeTokenPrice,
                 toTokenPrice: usdcPrice,
                 swapRoute: route,
+                overheadFee: 0,
                 attestation: _invoiceAttestation(invoice, block.timestamp + 365 days)
             })
         );

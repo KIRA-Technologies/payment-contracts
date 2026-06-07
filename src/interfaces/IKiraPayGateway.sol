@@ -91,6 +91,7 @@ interface IKiraPayGateway {
     error LandingVaultMismatch();
     error SurplusRecipientMismatch();
     error FeeTooHigh();
+    error FeeManagerNotSet();
 
     /* ================ Events ================ */
 
@@ -132,7 +133,8 @@ interface IKiraPayGateway {
         bytes32 accountId,
         bool finalCallSuccess
     );
-
+    /// @notice Emitted whenever a fee is collected during a settlement or fast-finish.
+    event FeeCollected(address indexed token, uint256 protocolFee, uint256 overheadFee);
     event RelayerSet(address indexed relayer, bool allowed);
     event GuardianSet(address indexed oldGuardian, address indexed newGuardian);
     event GatewayPaused(address indexed by);
@@ -379,11 +381,11 @@ interface IKiraPayGateway {
      *         without waiting for bridge settlement. The relayer is repaid at claimInvoice with the bridged funds.
      * @param invoice      The invoice to fast-finish. Must not be claimed or already fast-finished.
      * @param attestation  Same encoding as `processInvoice` attestation.
-     * @param overheadFee  Swap and bridge fee estimate (in invoice.toToken) borne by the merchant.
+     * @param overheadFee  Swap and bridge fee estimate (in invoice.toToken) borne by the user.
      *                     Pass 0 for direct same-chain no-swap deliveries.
-     *                     When non-zero, isRouted = true is used for on-chain protocol fee computation,
+     *                     When non-zero, isRouted = true is used for protocol fee computation,
      *                     and overheadFee is added to the protocol fee before deducting from delivery.
-     *                     Must be strictly less than invoice.toAmount.
+     *                     Must keep protocolFee + overheadFee strictly less than invoice.toAmount.
      * @dev Fast-finish is supported for both same-chain and cross-chain invoices, with different expected sequencing:
      *      - Same-chain fast-finish: `fastFinishInvoice()` should be called before `processInvoice()`;
      *        repayment occurs in `processInvoice()` from source-side vault funds.

@@ -125,6 +125,7 @@ contract InvoiceAcrossIntegrationTest is IntegrationBaseTest {
                 bridgeTokenOutPrice: _emptyPriceData(),
                 toTokenPrice: _emptyPriceData(),
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 attestation: destAttestation
             })
         );
@@ -211,6 +212,7 @@ contract InvoiceAcrossIntegrationTest is IntegrationBaseTest {
                 bridgeTokenOutPrice: _emptyPriceData(),
                 toTokenPrice: _emptyPriceData(),
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 attestation: destAttestation
             })
         );

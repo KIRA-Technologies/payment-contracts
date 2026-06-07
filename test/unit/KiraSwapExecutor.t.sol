@@ -478,7 +478,8 @@ contract KiraSwapExecutorTest is Test {
             finalCallData: finalCallData,
             isInvoice: isInvoice,
             collectFee: collectFee,
-            accountId: accountId
+            accountId: accountId,
+            overheadFee: 0
         });
     }
 

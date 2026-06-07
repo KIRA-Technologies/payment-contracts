@@ -48,6 +48,7 @@ contract VaultCrossChainTest is BaseTest {
                 paymentTokenPrice: _emptyPriceData(),
                 secondTokenPrice: _emptyPriceData(),
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 bridgeExtraData: "",
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
             })
@@ -87,6 +88,7 @@ contract VaultCrossChainTest is BaseTest {
                 paymentTokenPrice: _emptyPriceData(),
                 secondTokenPrice: _emptyPriceData(),
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 bridgeExtraData: "",
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
             })
@@ -113,6 +115,7 @@ contract VaultCrossChainTest is BaseTest {
                 paymentTokenPrice: _emptyPriceData(),
                 secondTokenPrice: _emptyPriceData(),
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 bridgeExtraData: "",
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
             })
@@ -139,6 +142,7 @@ contract VaultCrossChainTest is BaseTest {
                 paymentTokenPrice: _emptyPriceData(),
                 secondTokenPrice: _emptyPriceData(),
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 bridgeExtraData: "",
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
             })
@@ -165,6 +169,7 @@ contract VaultCrossChainTest is BaseTest {
                 paymentTokenPrice: _emptyPriceData(),
                 secondTokenPrice: _emptyPriceData(),
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 bridgeExtraData: "",
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
             })
@@ -191,6 +196,7 @@ contract VaultCrossChainTest is BaseTest {
                 paymentTokenPrice: _emptyPriceData(),
                 secondTokenPrice: _emptyPriceData(),
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 bridgeExtraData: "",
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
             })
@@ -244,6 +250,7 @@ contract VaultCrossChainTest is BaseTest {
                 paymentTokenPrice: wethPrice,
                 secondTokenPrice: usdcPrice,
                 swapRoute: route,
+                overheadFee: 0,
                 bridgeExtraData: "",
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
             })
@@ -273,6 +280,7 @@ contract VaultCrossChainTest is BaseTest {
                 paymentTokenPrice: _emptyPriceData(),
                 secondTokenPrice: _emptyPriceData(),
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 bridgeExtraData: "",
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
             })
@@ -295,6 +303,7 @@ contract VaultCrossChainTest is BaseTest {
                 paymentTokenPrice: _emptyPriceData(),
                 secondTokenPrice: _emptyPriceData(),
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 bridgeExtraData: "",
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
             })
@@ -320,6 +329,7 @@ contract VaultCrossChainTest is BaseTest {
                 paymentTokenPrice: _emptyPriceData(),
                 secondTokenPrice: _emptyPriceData(),
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 bridgeExtraData: "",
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
             })
@@ -340,6 +350,7 @@ contract VaultCrossChainTest is BaseTest {
                 paymentTokenPrice: _emptyPriceData(),
                 secondTokenPrice: _emptyPriceData(),
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 bridgeExtraData: "",
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
             })
@@ -387,6 +398,7 @@ contract VaultCrossChainTest is BaseTest {
                 paymentTokenPrice: wethPrice,
                 secondTokenPrice: usdcPrice,
                 swapRoute: route,
+                overheadFee: 0,
                 bridgeExtraData: "",
                 attestation: attestation
             })
@@ -416,6 +428,7 @@ contract VaultCrossChainTest is BaseTest {
                 paymentTokenPrice: wethPrice,
                 secondTokenPrice: usdcPrice,
                 swapRoute: route,
+                overheadFee: 0,
                 bridgeExtraData: "",
                 attestation: attestation
             })
@@ -445,6 +458,7 @@ contract VaultCrossChainTest is BaseTest {
                 paymentTokenPrice: wethPrice,
                 secondTokenPrice: usdcPrice,
                 swapRoute: route,
+                overheadFee: 0,
                 bridgeExtraData: "",
                 attestation: attestation
             })
@@ -647,6 +661,7 @@ contract VaultCrossChainTest is BaseTest {
                 bridgeTokenOutPrice: usdcPrice,
                 toTokenPrice: usdcPrice,
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
             })
         );
@@ -823,6 +838,7 @@ contract VaultCrossChainTest is BaseTest {
                 bridgeTokenOutPrice: usdcPrice,
                 toTokenPrice: usdcPrice,
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
             })
         );
@@ -858,6 +874,7 @@ contract VaultCrossChainTest is BaseTest {
                 bridgeTokenOutPrice: usdcPrice,
                 toTokenPrice: usdcPrice,
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
             })
         );
@@ -900,6 +917,7 @@ contract VaultCrossChainTest is BaseTest {
                 bridgeTokenOutPrice: usdcPrice,
                 toTokenPrice: usdcPrice,
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
             })
         );
@@ -950,6 +968,7 @@ contract VaultCrossChainTest is BaseTest {
                 bridgeTokenOutPrice: usdcPrice,
                 toTokenPrice: wethPrice,
                 swapRoute: route,
+                overheadFee: 0,
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
             })
         );
@@ -1012,6 +1031,7 @@ contract VaultCrossChainTest is BaseTest {
                 bridgeTokenOutPrice: usdcPrice,
                 toTokenPrice: wethPrice,
                 swapRoute: route,
+                overheadFee: 0,
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
             })
         );
@@ -1075,6 +1095,7 @@ contract VaultCrossChainTest is BaseTest {
                 bridgeTokenOutPrice: usdcPrice,
                 toTokenPrice: wethPrice,
                 swapRoute: route,
+                overheadFee: 0,
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
             })
         );
@@ -1115,6 +1136,7 @@ contract VaultCrossChainTest is BaseTest {
                 bridgeTokenOutPrice: _emptyPriceData(),
                 toTokenPrice: _emptyPriceData(),
                 swapRoute: route,
+                overheadFee: 0,
                 attestation: attestation
             })
         );
@@ -1137,6 +1159,7 @@ contract VaultCrossChainTest is BaseTest {
                 bridgeTokenOutPrice: _emptyPriceData(),
                 toTokenPrice: _emptyPriceData(),
                 swapRoute: route,
+                overheadFee: 0,
                 attestation: attestation
             })
         );
@@ -1159,6 +1182,7 @@ contract VaultCrossChainTest is BaseTest {
                 bridgeTokenOutPrice: _emptyPriceData(),
                 toTokenPrice: _emptyPriceData(),
                 swapRoute: route,
+                overheadFee: 0,
                 attestation: attestation
             })
         );
@@ -1185,6 +1209,7 @@ contract VaultCrossChainTest is BaseTest {
                 bridgeTokenOutPrice: wethPrice,
                 toTokenPrice: wethPrice,
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
             })
         );
@@ -1209,6 +1234,7 @@ contract VaultCrossChainTest is BaseTest {
                 bridgeTokenOutPrice: usdcPrice,
                 toTokenPrice: usdcPrice,
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
             })
         );
@@ -1224,6 +1250,7 @@ contract VaultCrossChainTest is BaseTest {
                 bridgeTokenOutPrice: usdcPrice,
                 toTokenPrice: usdcPrice,
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
             })
         );
@@ -1246,6 +1273,7 @@ contract VaultCrossChainTest is BaseTest {
                 bridgeTokenOutPrice: usdcPrice,
                 toTokenPrice: usdcPrice,
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
             })
         );
@@ -1267,6 +1295,7 @@ contract VaultCrossChainTest is BaseTest {
                 bridgeTokenOutPrice: usdcPrice,
                 toTokenPrice: usdcPrice,
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
             })
         );
@@ -1290,6 +1319,7 @@ contract VaultCrossChainTest is BaseTest {
                 bridgeTokenOutPrice: usdcPrice,
                 toTokenPrice: usdcPrice,
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
             })
         );
@@ -1442,6 +1472,7 @@ contract VaultCrossChainTest is BaseTest {
                 bridgeTokenOutPrice: usdcPrice,
                 toTokenPrice: usdcPrice,
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
             })
         );
@@ -1450,6 +1481,182 @@ contract VaultCrossChainTest is BaseTest {
         assertEq(usdc.balanceOf(RELAYER) - relayerBefore, expectedBridgeAmount);
         // Surplus (20e6) goes to recipient (params.toAddress)
         assertEq(usdc.balanceOf(RECIPIENT) - recipientBefore, actualBridgeAmount - expectedBridgeAmount);
+    }
+
+    /* ================ Fee tests ================ */
+
+    function test_claimVaultTransfer_noSwap_overheadFee_addedToRoutedFee() public {
+        // claimVaultTransfer always settles a bridged amount — isRouted is always true.
+        // totalFee = (routedBps * bridgedAmount / 10_000) + overheadFee, both to feeManager.
+        uint16 routedBps = 50;
+        vm.prank(OWNER);
+        feeManager.setAccountFeeConfig(ACCOUNT_ID, 20, routedBps);
+
+        uint256 bridgedAmount = 1000e6;
+        uint256 overheadFee = 3e6;
+        uint256 bpsFee = (bridgedAmount * uint256(routedBps)) / 10_000; // 5e6
+        uint256 totalFee = bpsFee + overheadFee; // 8e6
+
+        ReusableVaultParams memory params = _makeVaultParams(usdc);
+        address vaultAddr = address(vaultFactory.createReusableVault(params));
+
+        BridgeLandingParams memory landing = _makeLandingParams(vaultAddr, bytes32(uint256(200)), usdc, bridgedAmount);
+        address landingAddr = _computeLandingAddr(landing);
+        _deal(usdc, landingAddr, bridgedAmount);
+
+        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+
+        uint256 recipientBefore = usdc.balanceOf(RECIPIENT);
+        uint256 collectorBefore = usdc.balanceOf(address(feeManager));
+
+        vm.prank(RELAYER);
+        gateway.claimVaultTransfer(
+            landing,
+            params,
+            ClaimVaultTransferParams({
+                bridgeTokenOutPrice: usdcPrice,
+                toTokenPrice: usdcPrice,
+                swapRoute: _noSwapRoute(),
+                overheadFee: overheadFee,
+                attestation: _vaultAttestation(params, block.timestamp + 365 days)
+            })
+        );
+
+        assertEq(usdc.balanceOf(RECIPIENT) - recipientBefore, bridgedAmount - totalFee, "recipient net");
+        assertEq(usdc.balanceOf(address(feeManager)) - collectorBefore, totalFee, "feeManager total");
+    }
+
+    function test_fastFinishVaultTransfer_overheadFee_feesChargedAtFastFinishTime() public {
+        // Overhead is charged at fast-finish time from the relayer's fronted amount.
+        // isRouted = true because overheadFee > 0. The subsequent claimVaultTransfer
+        // repays the relayer without charging fees again.
+        uint16 routedBps = 50;
+        vm.prank(OWNER);
+        feeManager.setAccountFeeConfig(ACCOUNT_ID, 20, routedBps);
+
+        uint256 toAmount = 1000e6;
+        uint256 overheadFee = 3e6;
+        uint256 totalFee = (toAmount * uint256(routedBps)) / 10_000 + overheadFee; // 5e6 + 3e6 = 8e6
+
+        ReusableVaultParams memory params = _makeVaultParams(usdc);
+        BridgeLandingParams memory landing;
+        {
+            address vaultAddr = address(vaultFactory.createReusableVault(params));
+            landing = _makeLandingParams(vaultAddr, bytes32(uint256(201)), usdc, toAmount);
+        }
+        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+
+        uint256 recipientBefore = usdc.balanceOf(RECIPIENT);
+        uint256 collectorBefore = usdc.balanceOf(address(feeManager));
+        uint256 relayerBefore = usdc.balanceOf(RELAYER);
+
+        uint256 protocolFee = totalFee - overheadFee;
+        vm.expectEmit(true, false, false, true);
+        emit IKiraPayGateway.FeeCollected(address(usdc), protocolFee, overheadFee);
+        vm.prank(RELAYER);
+        gateway.fastFinishVaultTransfer(
+            landing,
+            params,
+            FastFinishVaultTransferParams({
+                amountToDeliver: toAmount,
+                overheadFee: overheadFee,
+                bridgeTokenOutPrice: usdcPrice,
+                toTokenPrice: usdcPrice,
+                attestation: _vaultAttestation(params, block.timestamp + 365 days)
+            })
+        );
+
+        assertEq(usdc.balanceOf(RECIPIENT) - recipientBefore, toAmount - totalFee, "recipient net");
+        assertEq(usdc.balanceOf(address(feeManager)) - collectorBefore, totalFee, "feeManager total");
+        // Relayer fronts the full gross amount; fee is carved out before delivery.
+        assertEq(relayerBefore - usdc.balanceOf(RELAYER), toAmount, "relayer spent");
+    }
+
+    function test_claimVaultTransfer_withSwap_overheadFee_deductedFromSwapOutput() public {
+        // Bridge delivers USDC; claimVaultTransfer swaps USDC→WETH via _swapAndSettleVaultClaim →
+        // _collectFeeFromExecutor. Fee base = full swap output (isInvoice=false), overhead added on top.
+        uint16 routedBps = 50;
+        vm.prank(OWNER);
+        feeManager.setAccountFeeConfig(ACCOUNT_ID, 20, routedBps);
+
+        ReusableVaultParams memory vaultParams = _makeVaultParams(weth);
+        BridgeLandingParams memory landing;
+        {
+            address vaultAddr = address(vaultFactory.createReusableVault(vaultParams));
+            landing = _makeLandingParams(vaultAddr, bytes32(uint256(203)), usdc, 3000e6);
+        }
+        _deal(usdc, _computeLandingAddr(landing), 3000e6);
+
+        uint256 recipientBefore = weth.balanceOf(RECIPIENT);
+        uint256 collectorBefore = weth.balanceOf(address(feeManager));
+
+        // Helper avoids stack-too-deep from combining swap-route + struct construction.
+        _claimVaultTransferUsdcToWethWithOverhead(landing, vaultParams, 3000e6, 1e18, 5e15);
+
+        // fee = routedBps * swapOut / 10_000 + overhead = 5e15 + 5e15 = 1e16; vault: all output - fee to recipient.
+        uint256 feeExpected = (1e18 * uint256(routedBps)) / 10_000 + 5e15;
+        assertEq(weth.balanceOf(address(feeManager)) - collectorBefore, feeExpected, "feeManager total");
+        assertEq(weth.balanceOf(RECIPIENT) - recipientBefore, 1e18 - feeExpected, "recipient net");
+    }
+
+    function test_claimVaultTransfer_withFastFinish_overheadFee_noDoubleCharge() public {
+        // Overhead is charged once at fast-finish time. When claimVaultTransfer is called with a
+        // fast-finisher present, vault funds repay the relayer with no additional fee — even if
+        // overheadFee is non-zero in ClaimVaultTransferParams.
+        uint16 routedBps = 50;
+        vm.prank(OWNER);
+        feeManager.setAccountFeeConfig(ACCOUNT_ID, 20, routedBps);
+
+        uint256 toAmount = 1000e6;
+        uint256 overheadFee = 3e6;
+        uint256 totalFee = (toAmount * uint256(routedBps)) / 10_000 + overheadFee; // 5e6 + 3e6 = 8e6
+
+        ReusableVaultParams memory vaultParams = _makeVaultParams(usdc);
+        BridgeLandingParams memory landing;
+        address landingAddr;
+        {
+            address vaultAddr = address(vaultFactory.createReusableVault(vaultParams));
+            landing = _makeLandingParams(vaultAddr, bytes32(uint256(204)), usdc, toAmount);
+            landingAddr = _computeLandingAddr(landing);
+        }
+
+        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+
+        // Phase 1: fast-finish charges fee once from relayer's fronted amount.
+        vm.prank(RELAYER);
+        gateway.fastFinishVaultTransfer(
+            landing,
+            vaultParams,
+            FastFinishVaultTransferParams({
+                amountToDeliver: toAmount,
+                overheadFee: overheadFee,
+                bridgeTokenOutPrice: usdcPrice,
+                toTokenPrice: usdcPrice,
+                attestation: _vaultAttestation(vaultParams, block.timestamp + 365 days)
+            })
+        );
+        uint256 collectorAfterFF = usdc.balanceOf(address(feeManager));
+        assertEq(collectorAfterFF, totalFee, "fee charged at FF");
+
+        // Phase 2: bridge delivers; claim repays relayer with no additional fee.
+        _deal(usdc, landingAddr, toAmount);
+        uint256 relayerBefore = usdc.balanceOf(RELAYER);
+
+        vm.prank(RELAYER);
+        gateway.claimVaultTransfer(
+            landing,
+            vaultParams,
+            ClaimVaultTransferParams({
+                bridgeTokenOutPrice: usdcPrice,
+                toTokenPrice: usdcPrice,
+                swapRoute: _noSwapRoute(),
+                overheadFee: overheadFee, // present but must NOT be charged again in FF repay path
+                attestation: _vaultAttestation(vaultParams, block.timestamp + 365 days)
+            })
+        );
+
+        assertEq(usdc.balanceOf(RELAYER) - relayerBefore, toAmount, "relayer repaid full amount");
+        assertEq(usdc.balanceOf(address(feeManager)), collectorAfterFF, "no double fee during claim");
     }
 
     // Payer overfunded the vault beyond landing.bridgeTokenOut.amount. Fast-finisher receives
@@ -1494,5 +1701,137 @@ contract VaultCrossChainTest is BaseTest {
         // FF receives exactly agreedAmount; vault surplus goes to refundAddress.
         assertEq(usdc.balanceOf(RELAYER) - relayerBefore, agreedAmount);
         assertEq(usdc.balanceOf(REFUND_ADDR) - refundBefore, vaultBalance - agreedAmount);
+    }
+
+    /* ================ Helpers ================ */
+
+    /// @dev Isolated to avoid stack-too-deep: vault receives WETH, bridge delivers USDC, swap USDC→WETH.
+    function _claimVaultTransferUsdcToWethWithOverhead(
+        BridgeLandingParams memory landing,
+        ReusableVaultParams memory vaultParams,
+        uint256 bridgeAmount,
+        uint256 swapOut,
+        uint256 overheadFee
+    ) internal {
+        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+        PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
+        SwapRoute memory route = _makeSwapRoute(usdc, bridgeAmount, weth, swapOut);
+        vm.prank(RELAYER);
+        gateway.claimVaultTransfer(
+            landing,
+            vaultParams,
+            ClaimVaultTransferParams({
+                bridgeTokenOutPrice: usdcPrice,
+                toTokenPrice: wethPrice,
+                swapRoute: route,
+                overheadFee: overheadFee,
+                attestation: _vaultAttestation(vaultParams, block.timestamp + 365 days)
+            })
+        );
+    }
+
+    function test_processVaultTransfer_crossChain_noSwap_relayerGapFill_bridgeFee() public {
+        // Vault holds paidAmount; bridgeAmountIn = paidAmount + bridgeFee.
+        // The gateway pulls bridgeFee from the relayer so the full bridgeAmountIn
+        // reaches the bridge adapter, delivering exactly paidAmount on destination.
+        uint256 paidAmount = 500e6;
+        uint256 bridgeFee = 2e6;
+        uint256 bridgeAmountIn = paidAmount + bridgeFee;
+        uint256 bridgeOutAmount = paidAmount; // what arrives on destination
+
+        ReusableVaultParams memory params = _makeCrossChainVaultParams(usdc);
+        _depositToVault(params, bridgeToken, paidAmount);
+
+        // Provide and approve bridgeFee for the relayer (BaseTest only mints usdc/weth to RELAYER).
+        bridgeToken.mint(RELAYER, bridgeFee);
+        vm.prank(RELAYER);
+        bridgeToken.approve(address(gateway), bridgeFee);
+
+        uint256 relayerBefore = bridgeToken.balanceOf(RELAYER);
+        uint256 adapterBefore = bridgeToken.balanceOf(address(mockAdapter));
+
+        vm.prank(RELAYER);
+        gateway.processVaultTransfer(
+            params,
+            ProcessVaultTransferParams({
+                paymentToken: bridgeToken,
+                paidAmount: paidAmount,
+                bridgeTokenOut: TokenAmount({token: bridgeToken, amount: bridgeOutAmount}),
+                bridgeAmountIn: bridgeAmountIn,
+                relaySalt: bytes32(uint256(99)),
+                paymentTokenPrice: _emptyPriceData(),
+                secondTokenPrice: _emptyPriceData(),
+                swapRoute: _noSwapRoute(),
+                overheadFee: 0,
+                bridgeExtraData: "",
+                attestation: _vaultAttestation(params, block.timestamp + 365 days)
+            })
+        );
+
+        assertEq(relayerBefore - bridgeToken.balanceOf(RELAYER), bridgeFee, "relayer fronted bridge fee");
+        assertEq(
+            bridgeToken.balanceOf(address(mockAdapter)) - adapterBefore,
+            bridgeAmountIn,
+            "adapter received full amount incl fee"
+        );
+    }
+
+    function test_processVaultTransfer_crossChain_withSwap_relayerGapFill() public {
+        // Vault holds paidAmount of WETH; swapRoute.amountIn exceeds it.
+        // Relayer fronts the gap; full amountIn is swapped to USDC which the bridge delivers.
+        uint256 paidAmount = 0.8e18; // WETH deposited by payer
+        uint256 amountIn = 1e18; // swap needs 1 WETH; relayer fronts the 0.2 WETH shortfall
+        uint256 gap = amountIn - paidAmount;
+        uint256 bridgeOut = 3000e6; // USDC out — price-consistent with 1 WETH at $3000
+
+        mockAdapter.setBridgeToken(address(usdc));
+
+        ReusableVaultParams memory params = ReusableVaultParams({
+            toChainId: activeDstChainId,
+            accountId: ACCOUNT_ID,
+            toToken: IERC20(makeAddr("destToken")),
+            toAddress: RECIPIENT,
+            refundAddress: REFUND_ADDR,
+            finalCallData: "",
+            expiresAt: block.timestamp + 1 hours
+        });
+        _depositToVault(params, weth, paidAmount);
+
+        SwapRoute memory route = SwapRoute({
+            router: address(mockRouter),
+            data: abi.encodeCall(mockRouter.swap, (address(weth), amountIn, address(usdc), bridgeOut)),
+            tokenIn: weth,
+            amountIn: amountIn,
+            tokenOut: usdc,
+            surplusRecipient: address(0)
+        });
+
+        uint256 relayerWethBefore = weth.balanceOf(RELAYER);
+        uint256 adapterUsdcBefore = usdc.balanceOf(address(mockAdapter));
+
+        vm.prank(RELAYER);
+        gateway.processVaultTransfer(
+            params,
+            ProcessVaultTransferParams({
+                paymentToken: weth,
+                paidAmount: paidAmount,
+                bridgeTokenOut: TokenAmount({token: usdc, amount: bridgeOut}),
+                bridgeAmountIn: 0,
+                relaySalt: bytes32(uint256(101)),
+                paymentTokenPrice: _makePriceData(address(weth), ETH_PRICE),
+                secondTokenPrice: _makePriceData(address(usdc), USDC_PRICE),
+                swapRoute: route,
+                overheadFee: 0,
+                bridgeExtraData: "",
+                attestation: _vaultAttestation(params, block.timestamp + 365 days)
+            })
+        );
+
+        assertEq(relayerWethBefore - weth.balanceOf(RELAYER), gap, "relayer fronted gap");
+        assertEq(
+            usdc.balanceOf(address(mockAdapter)) - adapterUsdcBefore,
+            bridgeOut,
+            "bridge adapter received full swap output"
+        );
     }
 }

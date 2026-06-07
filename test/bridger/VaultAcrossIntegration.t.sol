@@ -120,6 +120,7 @@ contract VaultAcrossIntegrationTest is IntegrationBaseTest {
                 bridgeTokenOutPrice: usdcPrice,
                 toTokenPrice: usdcPrice,
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 attestation: destAttestation
             })
         );
@@ -192,6 +193,7 @@ contract VaultAcrossIntegrationTest is IntegrationBaseTest {
                 bridgeTokenOutPrice: wethPrice,
                 toTokenPrice: wethPrice,
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 attestation: destAttestation
             })
         );

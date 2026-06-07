@@ -672,6 +672,7 @@ abstract contract BaseTest is Test {
             paymentTokenPrice: paymentTokenPrice,
             secondTokenPrice: secondTokenPrice,
             swapRoute: swapRoute,
+            overheadFee: 0,
             bridgeExtraData: bridgeExtraData,
             attestation: attestation
         });
@@ -716,6 +717,7 @@ abstract contract BaseTest is Test {
             paymentTokenPrice: paymentTokenPrice,
             secondTokenPrice: secondTokenPrice,
             swapRoute: swapRoute,
+            overheadFee: 0,
             bridgeExtraData: bridgeExtraData,
             attestation: attestation
         });

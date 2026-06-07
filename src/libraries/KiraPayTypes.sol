@@ -78,6 +78,11 @@ struct ProcessInvoiceParams {
     PriceData secondTokenPrice;
     /// Optional swap: payment token → delivery token. `router == address(0)` skips the swap.
     SwapRoute swapRoute;
+    /// Swap and bridge fee estimate (in `invoice.toToken`).
+    /// Same-chain: covers overhead fronted by the relayer via the gap mechanism.
+    /// Cross-chain source: pass 0 here; bridge overhead is recovered via `ClaimInvoiceParams.overheadFee` at claim time.
+    /// When non-zero, `isRouted = true` is applied to the on-chain protocol fee computation.
+    uint256 overheadFee;
     /// Opaque data forwarded to `IKiraBridger` (cross-chain only).
     bytes bridgeExtraData;
     /// ABI-encoded `(uint256 validBefore, bytes signature)` for the EIP-712 invoice attestation.
@@ -97,6 +102,10 @@ struct ClaimInvoiceParams {
     PriceData toTokenPrice;
     /// Optional swap route from `bridgeTokenOut.token` to `invoice.toToken`.
     SwapRoute swapRoute;
+    /// Swap and bridge fee estimate (in `invoice.toToken`).
+    /// Covers bridge relay cost and any dest-chain swap overhead fronted by the relayer.
+    /// When non-zero, `isRouted = true` is applied to the on-chain protocol fee computation.
+    uint256 overheadFee;
     /// ABI-encoded `(uint256 validBefore, bytes signature)` invoice attestation.
     bytes attestation;
 }
@@ -125,6 +134,11 @@ struct ProcessVaultTransferParams {
     PriceData secondTokenPrice;
     /// Optional swap route; set `router = address(0)` to skip swap.
     SwapRoute swapRoute;
+    /// Swap and bridge fee estimate (in `vaultParams.toToken`).
+    /// Same-chain: covers overhead fronted by the relayer via the gap mechanism.
+    /// Cross-chain source: pass 0 here; bridge overhead is recovered via `ClaimVaultTransferParams.overheadFee` at claim time.
+    /// When non-zero, `isRouted = true` is applied to the on-chain protocol fee computation.
+    uint256 overheadFee;
     /// Bridge adapter-specific encoded data.
     bytes bridgeExtraData;
     /// ABI-encoded `(uint256 validBefore, bytes signature)` vault attestation.
@@ -142,6 +156,11 @@ struct ClaimVaultTransferParams {
     PriceData toTokenPrice;
     /// Optional swap route from bridge token to `params.toToken`.
     SwapRoute swapRoute;
+    /// Swap and bridge fee estimate (in `vaultParams.toToken`) borne by the user.
+    /// Recovers relayer costs fronted on source/destination; added to the routed protocol fee at claim time.
+    /// Ignored when a fast-finisher is present (fees already taken at fast-finish).
+    /// Must keep totalFee strictly below the settlement amount (bridgedAmount or swap output).
+    uint256 overheadFee;
     /// ABI-encoded `(uint256 validBefore, bytes signature)` vault attestation.
     bytes attestation;
 }

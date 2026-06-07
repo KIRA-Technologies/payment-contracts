@@ -109,6 +109,7 @@ contract GatewayAttestationTest is BaseTest {
                 paymentTokenPrice: _emptyPriceData(),
                 secondTokenPrice: _emptyPriceData(),
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 bridgeExtraData: "",
                 attestation: expiredAttestation
             })
@@ -173,6 +174,7 @@ contract GatewayAttestationTest is BaseTest {
                 paymentTokenPrice: _emptyPriceData(),
                 secondTokenPrice: _emptyPriceData(),
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 bridgeExtraData: "",
                 attestation: wrongAttestation
             })
@@ -213,6 +215,7 @@ contract GatewayAttestationTest is BaseTest {
                 bridgeTokenOutPrice: _emptyPriceData(),
                 toTokenPrice: _emptyPriceData(),
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 attestation: wrongAttestation
             })
         );
@@ -266,6 +269,7 @@ contract GatewayAttestationTest is BaseTest {
                 paymentTokenPrice: _emptyPriceData(),
                 secondTokenPrice: _emptyPriceData(),
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 bridgeExtraData: "",
                 attestation: badAttestation
             })
@@ -309,6 +313,7 @@ contract GatewayAttestationTest is BaseTest {
                 paymentTokenPrice: _emptyPriceData(),
                 secondTokenPrice: _emptyPriceData(),
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 bridgeExtraData: "",
                 attestation: wrongAttestation
             })
@@ -340,6 +345,7 @@ contract GatewayAttestationTest is BaseTest {
                 paymentTokenPrice: _emptyPriceData(),
                 secondTokenPrice: _emptyPriceData(),
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 bridgeExtraData: "",
                 attestation: invoiceAttestation
             })
@@ -409,6 +415,7 @@ contract GatewayAttestationTest is BaseTest {
                 paymentTokenPrice: _emptyPriceData(),
                 secondTokenPrice: _emptyPriceData(),
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 bridgeExtraData: "",
                 attestation: attestation
             })
@@ -509,6 +516,7 @@ contract GatewayAttestationTest is BaseTest {
                 paymentTokenPrice: _emptyPriceData(),
                 secondTokenPrice: _emptyPriceData(),
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 bridgeExtraData: "",
                 attestation: attestation
             })

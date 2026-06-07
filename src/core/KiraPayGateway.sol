@@ -314,7 +314,8 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
                     paymentTokenPrice: params.paymentTokenPrice,
                     secondTokenPrice: params.secondTokenPrice,
                     swapRoute: params.swapRoute,
-                    availableAmount: availableAmount
+                    availableAmount: availableAmount,
+                    overheadFee: params.overheadFee
                 });
 
             // Process the invoice on the same chain.
@@ -421,7 +422,8 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
                 token: claimParams.bridgeTokenOut.token, amount: claimParams.bridgeTokenOut.amount
             }),
             fastFinisher: invoiceFastFinisher[invoiceHash],
-            availableAmount: availableAmount
+            availableAmount: availableAmount,
+            overheadFee: claimParams.overheadFee
         });
 
         // Claim the invoice
@@ -538,13 +540,17 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
                     paymentTokenPrice: processParams.paymentTokenPrice,
                     secondTokenPrice: processParams.secondTokenPrice,
                     swapRoute: processParams.swapRoute,
-                    availableAmount: availableAmount
+                    availableAmount: availableAmount,
+                    overheadFee: processParams.overheadFee
                 });
 
             // Process the vault transfer on the same chain.
             finalCallSuccess = cfg.processVaultTransferSameChain(vaultParams, sameChainParams);
         } else {
             //------ CROSS-CHAIN PAYMENT --//
+
+            // overheadFee is recovered at claim time via claim
+            require(processParams.overheadFee == 0, FeeTooHigh());
 
             // Landing must not be used yet.
             require(!bridgeLandingUsed[landingAddr], LandingAlreadyUsed());
@@ -657,14 +663,18 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         require(vaultParams.toChainId == block.chainid, WrongChain());
         require(landing.vaultAddr == VAULT_FACTORY.getReusableVaultAddress(vaultParams), LandingVaultMismatch());
 
-        // Validate the landing.
-        (address landingAddr, bytes32 salt) = KiraGatewayLib.landingAddress(BRIDGE_LANDING_IMPL, landing);
-        require(!landingClaimed[landingAddr], LandingAlreadyClaimed());
-        landingClaimed[landingAddr] = true;
+        // Validate the landing
+        address landingAddr;
+        {
+            bytes32 salt;
+            (landingAddr, salt) = KiraGatewayLib.landingAddress(BRIDGE_LANDING_IMPL, landing);
+            require(!landingClaimed[landingAddr], LandingAlreadyClaimed());
+            landingClaimed[landingAddr] = true;
 
-        // Deploy landing clone if not yet deployed.
-        if (landingAddr.code.length == 0) {
-            Clones.cloneDeterministic(BRIDGE_LANDING_IMPL, salt);
+            // Deploy landing clone if not yet deployed.
+            if (landingAddr.code.length == 0) {
+                Clones.cloneDeterministic(BRIDGE_LANDING_IMPL, salt);
+            }
         }
         // Get the deliver token.
         IERC20 deliverToken = landing.bridgeTokenOut.token;
@@ -683,7 +693,8 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
                 landing.bridgeTokenOut.amount,
                 claimParams.bridgeTokenOutPrice,
                 claimParams.toTokenPrice,
-                claimParams.swapRoute
+                claimParams.swapRoute,
+                claimParams.overheadFee
             );
 
         emit VaultLifecycleUpdated(

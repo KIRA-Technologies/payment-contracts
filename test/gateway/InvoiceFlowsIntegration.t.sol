@@ -217,6 +217,7 @@ contract InvoiceFlowIntegrationTest is IntegrationBaseTest {
                 bridgeTokenOutPrice: _emptyPriceData(),
                 toTokenPrice: _emptyPriceData(),
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 attestation: destAttestation
             })
         );
@@ -276,6 +277,7 @@ contract InvoiceFlowIntegrationTest is IntegrationBaseTest {
                 bridgeTokenOutPrice: _emptyPriceData(),
                 toTokenPrice: _emptyPriceData(),
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 attestation: _invoiceAttestation(invoice, block.timestamp + 365 days)
             })
         );
@@ -328,6 +330,7 @@ contract InvoiceFlowIntegrationTest is IntegrationBaseTest {
                 bridgeTokenOutPrice: _makePriceData(address(usdc), USDC_PRICE),
                 toTokenPrice: _makePriceData(address(weth), ETH_PRICE),
                 swapRoute: _makeSwapRoute(usdc, usdcBridged, weth, toAmount, RECIPIENT),
+                overheadFee: 0,
                 attestation: destAttestation
             })
         );
