@@ -382,11 +382,9 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         TokenUtils.transferFrom(invoice.toToken, msg.sender, address(this), invoice.toAmount);
         KiraGatewayLib.GatewayConfig memory cfg = _gatewayCfg();
 
-        // isRouted derived from overheadFee presence
-        // overheadFee covers relayer-estimated swap/bridge costs borne by the user
-        uint256 netAmount = cfg.collectFeeFromGateway(
-            invoice.toToken, invoice.toAmount, overheadFee > 0, invoice.accountId, overheadFee
-        );
+        // fastFinish is always a cross-chain settlement — isRouted is always true.
+        uint256 netAmount =
+            cfg.collectFeeFromGateway(invoice.toToken, invoice.toAmount, true, invoice.accountId, overheadFee);
 
         // Deliver the funds to the recipient or to the payment handler.
         bool finalCallSuccess = cfg.deliver(invoice.toToken, invoice.recipientAddress, invoice.finalCallData, netAmount);
@@ -629,12 +627,10 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         // Pull toToken from relayer and deliver to recipient.
         TokenUtils.transferFrom(vaultParams.toToken, msg.sender, address(this), fastFinishParams.amountToDeliver);
 
-        // isRouted derived from overheadFee presence
-        // overheadFee covers relayer-estimated swap/bridge costs borne by the user
         uint256 netAmount = cfg.collectFeeFromGateway(
             vaultParams.toToken,
             fastFinishParams.amountToDeliver,
-            fastFinishParams.overheadFee > 0,
+            true,
             vaultParams.accountId,
             fastFinishParams.overheadFee
         );

@@ -1494,8 +1494,8 @@ contract VaultCrossChainTest is BaseTest {
 
         uint256 bridgedAmount = 1000e6;
         uint256 overheadFee = 3e6;
-        uint256 bpsFee = (bridgedAmount * uint256(routedBps)) / 10_000; // 5e6
-        uint256 totalFee = bpsFee + overheadFee; // 8e6
+        uint256 bpsFee = ((bridgedAmount - overheadFee) * uint256(routedBps)) / 10_000; // 4.985e6
+        uint256 totalFee = bpsFee + overheadFee; // 7.985e6
 
         ReusableVaultParams memory params = _makeVaultParams(usdc);
         address vaultAddr = address(vaultFactory.createReusableVault(params));
@@ -1536,7 +1536,8 @@ contract VaultCrossChainTest is BaseTest {
 
         uint256 toAmount = 1000e6;
         uint256 overheadFee = 3e6;
-        uint256 totalFee = (toAmount * uint256(routedBps)) / 10_000 + overheadFee; // 5e6 + 3e6 = 8e6
+        uint256 protocolFee = ((toAmount - overheadFee) * uint256(routedBps)) / 10_000; // 4.985e6
+        uint256 totalFee = protocolFee + overheadFee; // 7.985e6
 
         ReusableVaultParams memory params = _makeVaultParams(usdc);
         BridgeLandingParams memory landing;
@@ -1550,7 +1551,6 @@ contract VaultCrossChainTest is BaseTest {
         uint256 collectorBefore = usdc.balanceOf(address(feeManager));
         uint256 relayerBefore = usdc.balanceOf(RELAYER);
 
-        uint256 protocolFee = totalFee - overheadFee;
         vm.expectEmit(true, false, false, true);
         emit IKiraPayGateway.FeeCollected(address(usdc), protocolFee, overheadFee);
         vm.prank(RELAYER);
@@ -1593,8 +1593,8 @@ contract VaultCrossChainTest is BaseTest {
         // Helper avoids stack-too-deep from combining swap-route + struct construction.
         _claimVaultTransferUsdcToWethWithOverhead(landing, vaultParams, 3000e6, 1e18, 5e15);
 
-        // fee = routedBps * swapOut / 10_000 + overhead = 5e15 + 5e15 = 1e16; vault: all output - fee to recipient.
-        uint256 feeExpected = (1e18 * uint256(routedBps)) / 10_000 + 5e15;
+        // fee = (swapOut - overhead) * routedBps / 10_000 + overhead = 4.975e15 + 5e15 = 9.975e15; vault: all output - fee to recipient.
+        uint256 feeExpected = ((1e18 - 5e15) * uint256(routedBps)) / 10_000 + 5e15;
         assertEq(weth.balanceOf(address(feeManager)) - collectorBefore, feeExpected, "feeManager total");
         assertEq(weth.balanceOf(RECIPIENT) - recipientBefore, 1e18 - feeExpected, "recipient net");
     }
@@ -1609,7 +1609,7 @@ contract VaultCrossChainTest is BaseTest {
 
         uint256 toAmount = 1000e6;
         uint256 overheadFee = 3e6;
-        uint256 totalFee = (toAmount * uint256(routedBps)) / 10_000 + overheadFee; // 5e6 + 3e6 = 8e6
+        uint256 totalFee = ((toAmount - overheadFee) * uint256(routedBps)) / 10_000 + overheadFee; // 4.985e6 + 3e6 = 7.985e6
 
         ReusableVaultParams memory vaultParams = _makeVaultParams(usdc);
         BridgeLandingParams memory landing;

@@ -81,7 +81,6 @@ struct ProcessInvoiceParams {
     /// Swap and bridge fee estimate (in `invoice.toToken`).
     /// Same-chain: covers overhead fronted by the relayer via the gap mechanism.
     /// Cross-chain source: pass 0 here; bridge overhead is recovered via `ClaimInvoiceParams.overheadFee` at claim time.
-    /// When non-zero, `isRouted = true` is applied to the on-chain protocol fee computation.
     uint256 overheadFee;
     /// Opaque data forwarded to `IKiraBridger` (cross-chain only).
     bytes bridgeExtraData;
@@ -104,7 +103,6 @@ struct ClaimInvoiceParams {
     SwapRoute swapRoute;
     /// Swap and bridge fee estimate (in `invoice.toToken`).
     /// Covers bridge relay cost and any dest-chain swap overhead fronted by the relayer.
-    /// When non-zero, `isRouted = true` is applied to the on-chain protocol fee computation.
     uint256 overheadFee;
     /// ABI-encoded `(uint256 validBefore, bytes signature)` invoice attestation.
     bytes attestation;
@@ -137,7 +135,6 @@ struct ProcessVaultTransferParams {
     /// Swap and bridge fee estimate (in `vaultParams.toToken`).
     /// Same-chain: covers overhead fronted by the relayer via the gap mechanism.
     /// Cross-chain source: pass 0 here; bridge overhead is recovered via `ClaimVaultTransferParams.overheadFee` at claim time.
-    /// When non-zero, `isRouted = true` is applied to the on-chain protocol fee computation.
     uint256 overheadFee;
     /// Bridge adapter-specific encoded data.
     bytes bridgeExtraData;
@@ -173,8 +170,6 @@ struct FastFinishVaultTransferParams {
     /// Amount of `params.toToken` the relayer delivers immediately.
     uint256 amountToDeliver;
     /// Swap and bridge fee estimate (in `params.toToken`) borne by the merchant.
-    /// Pass 0 for direct same-chain no-swap deliveries.
-    /// When non-zero, `isRouted = true` is applied to the on-chain protocol fee computation.
     uint256 overheadFee;
     /// Signed price for `landing.bridgeTokenOut.token`.
     PriceData bridgeTokenOutPrice;

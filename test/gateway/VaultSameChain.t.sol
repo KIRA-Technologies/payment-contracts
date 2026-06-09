@@ -826,9 +826,9 @@ contract VaultSameChainTest is BaseTest {
         assertEq(weth.balanceOf(address(feeManager)), collectorBefore + expectedFee);
     }
 
-    function test_processVaultTransfer_sameChain_noSwap_overheadFee_activatesRoutedRateAndAddsToFee() public {
-        // overheadFee > 0 sets isRouted = true on same-chain paths, switching to routedBps.
-        // totalFee = (routedBps * paidAmount / 10_000) + overheadFee, both to feeManager.
+    function test_processVaultTransfer_sameChain_noSwap_overheadFee_usesBaseBpsAndAddsToFee() public {
+        // Same-chain no-swap is a direct delivery: isRouted is always false → baseBps applies.
+        // totalFee = (baseBps * (paidAmount - overheadFee) / 10_000) + overheadFee, both to feeManager.
         uint16 baseBps = 30;
         uint16 routedBps = 50;
         vm.prank(OWNER);
@@ -836,9 +836,9 @@ contract VaultSameChainTest is BaseTest {
 
         uint256 paidAmount = 1000e6;
         uint256 overheadFee = 5e6;
-        // routedBps applies because overheadFee > 0; baseBps would give 3e6 instead of 5e6.
-        uint256 bpsFee = (paidAmount * uint256(routedBps)) / 10_000; // 5e6
-        uint256 totalFee = bpsFee + overheadFee; // 10e6
+        // baseBps always applies on same-chain no-swap regardless of overheadFee.
+        uint256 bpsFee = ((paidAmount - overheadFee) * uint256(baseBps)) / 10_000; // 2.985e6
+        uint256 totalFee = bpsFee + overheadFee; // 7.985e6
 
         ReusableVaultParams memory params = _makeVaultParams(usdc);
         _depositToVault(params, usdc, paidAmount);
@@ -878,8 +878,8 @@ contract VaultSameChainTest is BaseTest {
         uint256 paidAmount = 3000e6; // USDC in
         uint256 swapOut = 1e18; // WETH out
         uint256 overheadFee = 5e15; // 0.005 WETH
-        uint256 bpsFee = (swapOut * uint256(routedBps)) / 10_000; // 5e15
-        uint256 totalFee = bpsFee + overheadFee; // 1e16 = 0.01 WETH
+        uint256 bpsFee = ((swapOut - overheadFee) * uint256(routedBps)) / 10_000; // 4.975e15
+        uint256 totalFee = bpsFee + overheadFee; // 9.975e15
 
         ReusableVaultParams memory params = _makeVaultParams(weth);
         _depositToVault(params, usdc, paidAmount);

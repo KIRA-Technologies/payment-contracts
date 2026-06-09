@@ -997,18 +997,19 @@ contract InvoiceSameChainTest is BaseTest {
         assertEq(usdc.balanceOf(address(feeManager)), balances.collectorBefore + amounts.expectedFee);
     }
 
-    function test_processInvoice_sameChain_noSwap_overheadFee_activatesRoutedRateAndAddsToFee() public {
-        // overheadFee > 0 sets isRouted = true, switching to routedBps instead of baseBps,
-        // then adds the raw overhead on top. totalFee = (routedBps * toAmount / 10_000) + overheadFee.
+    function test_processInvoice_sameChain_noSwap_overheadFee_usesBaseBpsAndAddsToFee() public {
+        // Same-chain no-swap is a direct delivery: isRouted is always false → baseBps applies.
+        // protocolFee is computed on (toAmount - overheadFee) so routing costs are excluded from the bps basis.
+        // totalFee = (baseBps * (toAmount - overheadFee) / 10_000) + overheadFee.
         uint16 baseBps = 30;
         uint16 routedBps = 50;
         _setFeeConfig(baseBps, routedBps);
 
         uint256 toAmount = 1000e6;
         uint256 overheadFee = 5e6;
-        // routedBps applies because overheadFee > 0; baseBps would give only 3e6, not 5e6.
-        uint256 bpsFee = (toAmount * uint256(routedBps)) / 10_000; // 5e6
-        uint256 totalFee = bpsFee + overheadFee; // 10e6
+        // baseBps always applies on same-chain no-swap regardless of overheadFee.
+        uint256 bpsFee = ((toAmount - overheadFee) * uint256(baseBps)) / 10_000; // 2.985e6
+        uint256 totalFee = bpsFee + overheadFee; // 7.985e6
 
         Invoice memory invoice = _makeInvoice(usdc, toAmount);
         _depositToInvoice(invoice, usdc, toAmount);
@@ -1028,8 +1029,8 @@ contract InvoiceSameChainTest is BaseTest {
     }
 
     function test_processInvoice_sameChain_withSwap_overheadFee_deductedFromSwapOutput() public {
-        // Swap path: executor applies routedBps (always true for swaps) + overheadFee against
-        // the capped invoice amount (minSwapAmountOut). Surplus above the cap routes to RECIPIENT.
+        // Swap path: executor applies routedBps on (toAmount - overheadFee), then adds overheadFee.
+        // Surplus above the invoice cap routes to RECIPIENT.
         // toAmount must satisfy the price-derived minimum: 1 WETH at $3000 with 1% slippage → floor 2970e6.
         uint16 routedBps = 100; // 1%
         _setFeeConfig(10, routedBps);
@@ -1037,9 +1038,9 @@ contract InvoiceSameChainTest is BaseTest {
         uint256 toAmount = 3000e6; // >= 2970e6 price floor ✓
         uint256 swapAmountOut = 3100e6; // router returns 100e6 above toAmount
         uint256 overheadFee = 5e6;
-        // Fee is on toAmount (invoice cap), not on the full amountOut.
-        uint256 bpsFee = (toAmount * uint256(routedBps)) / 10_000; // 30e6
-        uint256 totalFee = bpsFee + overheadFee; // 35e6
+        // Fee basis is (toAmount - overheadFee); overhead excluded from bps computation.
+        uint256 bpsFee = ((toAmount - overheadFee) * uint256(routedBps)) / 10_000; // 29.95e6
+        uint256 totalFee = bpsFee + overheadFee; // 34.95e6
         // Recipient = (toAmount - totalFee) direct + 100e6 surplus = swapAmountOut - totalFee.
         uint256 expectedRecipient = swapAmountOut - totalFee;
 
@@ -1057,14 +1058,14 @@ contract InvoiceSameChainTest is BaseTest {
 
     function test_claimInvoice_noSwap_overheadFee_addedToRoutedFee() public {
         // claimInvoice is always a bridged settlement, so isRouted = true regardless of overhead.
-        // totalFee = (routedBps * toAmount / 10_000) + overheadFee, both to feeManager.
+        // protocolFee basis = toAmount - overheadFee; totalFee = protocolFee + overheadFee.
         uint16 routedBps = 50;
         _setFeeConfig(10, routedBps);
 
         uint256 toAmount = 1000e6;
         uint256 overheadFee = 3e6;
-        uint256 bpsFee = (toAmount * uint256(routedBps)) / 10_000; // 5e6
-        uint256 totalFee = bpsFee + overheadFee; // 8e6
+        uint256 bpsFee = ((toAmount - overheadFee) * uint256(routedBps)) / 10_000; // 4.985e6
+        uint256 totalFee = bpsFee + overheadFee; // 7.985e6
 
         Invoice memory invoice = _makeInvoice(usdc, toAmount);
         _deal(usdc, invoiceFactory.getInvoiceAddress(invoice), toAmount);
@@ -1098,8 +1099,8 @@ contract InvoiceSameChainTest is BaseTest {
 
         uint256 toAmount = 1000e6;
         uint256 overheadFee = 3e6;
-        uint256 bpsFee = (toAmount * uint256(routedBps)) / 10_000; // 5e6 — routed because overhead > 0
-        uint256 totalFee = bpsFee + overheadFee; // 8e6
+        uint256 bpsFee = ((toAmount - overheadFee) * uint256(routedBps)) / 10_000; // 4.985e6 — routed because overhead > 0
+        uint256 totalFee = bpsFee + overheadFee; // 7.985e6
 
         Invoice memory invoice = _makeInvoice(usdc, toAmount);
 
@@ -1126,7 +1127,7 @@ contract InvoiceSameChainTest is BaseTest {
         uint256 bridgeAmount = 3000e6;
         uint256 swapOut = 1.1e18; // 0.1e18 surplus above invoice.toAmount
         uint256 overheadFee = 5e15; // 0.005 WETH
-        uint256 feeExpected = (1e18 * uint256(routedBps)) / 10_000 + overheadFee; // 5e15 + 5e15 = 1e16
+        uint256 feeExpected = ((1e18 - overheadFee) * uint256(routedBps)) / 10_000 + overheadFee; // 4.975e15 + 5e15 = 9.975e15
 
         Invoice memory invoice = _makeInvoice(weth, 1e18);
         _deal(usdc, invoiceFactory.getInvoiceAddress(invoice), bridgeAmount);
@@ -1149,7 +1150,7 @@ contract InvoiceSameChainTest is BaseTest {
         _setFeeConfig(10, routedBps);
         uint256 toAmount = 1000e6;
         uint256 overheadFee = 3e6;
-        uint256 totalFee = (toAmount * uint256(routedBps)) / 10_000 + overheadFee; // 5e6 + 3e6 = 8e6
+        uint256 totalFee = ((toAmount - overheadFee) * uint256(routedBps)) / 10_000 + overheadFee; // 4.985e6 + 3e6 = 7.985e6
 
         Invoice memory invoice = _makeInvoice(usdc, toAmount);
         bytes memory attestation = _invoiceAttestation(invoice, block.timestamp + 365 days);

@@ -151,12 +151,10 @@ library KiraGatewayLib {
             // ---- No swap ------//
 
             // Collect the protocol fee (plus overhead) if no fast finisher.
-            // isRouted derives from overheadFee presence: overhead implies routing occurred.
             uint256 netAmount = invoice.toAmount;
             if (!hasFastFinisher) {
-                bool isRouted = params.overheadFee > 0;
                 netAmount = collectFeeFromGateway(
-                    cfg, invoice.toToken, invoice.toAmount, isRouted, invoice.accountId, params.overheadFee
+                    cfg, invoice.toToken, invoice.toAmount, false, invoice.accountId, params.overheadFee
                 );
             }
 
@@ -309,7 +307,6 @@ library KiraGatewayLib {
                 paymentTokenConsumed = repayAmount;
                 finalCallSuccess = true;
             } else {
-                // isRouted = true: cross-chain bridging
                 uint256 netAmount = collectFeeFromGateway(
                     cfg, invoice.toToken, invoice.toAmount, true, invoice.accountId, params.overheadFee
                 );
@@ -393,12 +390,11 @@ library KiraGatewayLib {
             // Collect the protocol fee (plus overhead) if no fast finisher.
             uint256 netAmount = processParams.availableAmount;
             if (processParams.fastFinisher == address(0)) {
-                bool isRouted = processParams.overheadFee > 0;
                 netAmount = collectFeeFromGateway(
                     cfg,
                     params.toToken,
                     processParams.availableAmount,
-                    isRouted,
+                    false,
                     params.accountId,
                     processParams.overheadFee
                 );
@@ -526,7 +522,6 @@ library KiraGatewayLib {
                 }
                 finalCallSuccess = true;
             } else {
-                // isRouted = true: cross-chain bridging
                 uint256 netAmount =
                     collectFeeFromGateway(cfg, params.toToken, bridgedAmount, true, params.accountId, overheadFee);
                 finalCallSuccess = deliver(cfg, params.toToken, params.toAddress, params.finalCallData, netAmount);
@@ -610,11 +605,12 @@ library KiraGatewayLib {
             require(overheadFee == 0, IKiraPayGateway.FeeManagerNotSet());
             return netAmount;
         }
-        // compute the protocol fee
-        uint256 protocolFee = cfg.feeManager.computeFee(amountBeforeFee, isRouted, accountId);
+        // overheadFee is excluded from the protocol-fee basis so merchants are not charged
+        // bps on top of routing costs — the bps rate applies only to the net settlement amount.
+        require(overheadFee < amountBeforeFee, IKiraPayGateway.FeeTooHigh());
+        uint256 protocolFee = cfg.feeManager.computeFee(amountBeforeFee - overheadFee, isRouted, accountId);
         uint256 fee = protocolFee + overheadFee;
         if (fee == 0) return netAmount;
-        require(fee < amountBeforeFee, IKiraPayGateway.FeeTooHigh());
         TokenUtils.transfer(token, payable(address(cfg.feeManager)), fee);
         emit IKiraPayGateway.FeeCollected(address(token), protocolFee, overheadFee);
         netAmount = amountBeforeFee - fee;

@@ -239,7 +239,9 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
             require(overheadFee == 0, IKiraPayGateway.FeeManagerNotSet());
             return 0;
         }
-        uint256 protocolFee = PROTOCOL_FEE_MANAGER.computeFee(baseAmount, true, accountId);
+        // overheadFee is excluded from the protocol-fee basis
+        require(overheadFee < baseAmount, FeeTooHigh());
+        uint256 protocolFee = PROTOCOL_FEE_MANAGER.computeFee(baseAmount - overheadFee, true, accountId);
         fee = protocolFee + overheadFee;
         if (fee == 0) return 0;
         TokenUtils.transfer(token, payable(address(PROTOCOL_FEE_MANAGER)), fee);
