@@ -71,20 +71,20 @@ abstract contract KiraDeploymentParser is Script {
 
     function _logAddresses() internal view {
         console2.log("\n=== KiraPay Deployment ===");
-        console2.log("Chain ID:                    ", deploymentChainId);
-        console2.log("Block:                       ", deploymentBlock);
-        console2.log("---------------------------");
-        console2.log("ProtocolFeeManager:          ", address(protocolFeeManager));
-        console2.log("KiraPayPricer:               ", address(pricer));
+        console2.log("Chain ID:                 ", deploymentChainId);
+        console2.log("Block:                    ", deploymentBlock);
+        console2.log("--------------------------");
+        console2.log("ProtocolFeeManager:       ", address(protocolFeeManager));
+        console2.log("KiraPayPricer:            ", address(pricer));
         console2.log("KiraAccountRegistry (impl):  ", address(accountRegistryImpl));
         console2.log("KiraAccountRegistry (proxy): ", address(accountRegistry));
-        console2.log("KiraSwapExecutor:            ", address(executor));
-        console2.log("KiraBridger:                 ", address(kiraBridger));
-        console2.log("KiraInvoiceFactory:          ", address(invoiceFactory));
-        console2.log("KiraReusableVaultFactory:    ", address(vaultFactory));
-        console2.log("KiraPayGateway:              ", address(gateway));
-        console2.log("KiraBridgeLanding (impl):    ", gateway.BRIDGE_LANDING_IMPL());
-        console2.log("===========================\n");
+        console2.log("KiraSwapExecutor:         ", address(executor));
+        console2.log("KiraBridger:              ", address(kiraBridger));
+        console2.log("KiraInvoiceFactory:       ", address(invoiceFactory));
+        console2.log("KiraReusableVaultFactory: ", address(vaultFactory));
+        console2.log("KiraPayGateway:           ", address(gateway));
+        console2.log("KiraBridgeLanding (impl): ", gateway.BRIDGE_LANDING_IMPL());
+        console2.log("==========================\n");
     }
 
     function _writeOutput(string memory outputPath) internal {
