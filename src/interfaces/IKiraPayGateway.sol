@@ -197,13 +197,18 @@ interface IKiraPayGateway {
     /**
      * @notice EIP-712 digest the `attestationSigner` must sign for a given invoice and expiry.
      * @dev Used by off-chain integrators and tests; equals the hash passed to ECDSA @ OpenZeppelin-style signing.
+     * @param maxOverheadFee Ceiling committed by the signer; on-chain `overheadFee` must not exceed this.
      */
-    function getInvoiceAttestationDigest(Invoice calldata invoice, uint256 validBefore) external view returns (bytes32);
+    function getInvoiceAttestationDigest(Invoice calldata invoice, uint256 validBefore, uint256 maxOverheadFee)
+        external
+        view
+        returns (bytes32);
 
     /**
      * @notice EIP-712 digest the `attestationSigner` must sign for given `ReusableVaultParams` and expiry.
+     * @param maxOverheadFee Ceiling committed by the signer; on-chain `overheadFee` must not exceed this.
      */
-    function getVaultAttestationDigest(ReusableVaultParams calldata params, uint256 validBefore)
+    function getVaultAttestationDigest(ReusableVaultParams calldata params, uint256 validBefore, uint256 maxOverheadFee)
         external
         view
         returns (bytes32);

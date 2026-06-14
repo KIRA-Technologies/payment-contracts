@@ -14,9 +14,14 @@ import {
     Invoice,
     ReusableVaultParams,
     ProcessVaultTransferParams,
-    ClaimInvoiceParams
+    ProcessInvoiceParams,
+    ClaimInvoiceParams,
+    ClaimVaultTransferParams,
+    FastFinishVaultTransferParams,
+    BridgeLandingParams
 } from "../../src/libraries/KiraPayTypes.sol";
 import {TokenAmount} from "../../src/libraries/TokenUtils.sol";
+import {PriceData} from "../../src/interfaces/IKiraPayPricer.sol";
 import {KiraPayGateway} from "../../src/core/KiraPayGateway.sol";
 
 import {BaseTest} from "../base/BaseTest.t.sol";
@@ -79,7 +84,7 @@ contract GatewayAttestationTest is BaseTest {
         uint256 validBefore = block.timestamp - 1;
         bytes32 digest = _invoiceAttestationDigest(invoice, validBefore);
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(ATTESTATION_SIGNER_PK, digest);
-        bytes memory expiredAttestation = abi.encode(validBefore, abi.encodePacked(r, s, v));
+        bytes memory expiredAttestation = abi.encode(validBefore, type(uint256).max, abi.encodePacked(r, s, v));
 
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.AttestationExpired.selector);
@@ -94,7 +99,7 @@ contract GatewayAttestationTest is BaseTest {
         uint256 validBefore = block.timestamp - 1;
         bytes32 digest = _vaultAttestationDigest(params, validBefore);
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(ATTESTATION_SIGNER_PK, digest);
-        bytes memory expiredAttestation = abi.encode(validBefore, abi.encodePacked(r, s, v));
+        bytes memory expiredAttestation = abi.encode(validBefore, type(uint256).max, abi.encodePacked(r, s, v));
 
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.AttestationExpired.selector);
@@ -124,7 +129,7 @@ contract GatewayAttestationTest is BaseTest {
         uint256 validBefore = block.timestamp; // exactly at boundary
         bytes32 digest = _invoiceAttestationDigest(invoice, validBefore);
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(ATTESTATION_SIGNER_PK, digest);
-        bytes memory boundaryAttestation = abi.encode(validBefore, abi.encodePacked(r, s, v));
+        bytes memory boundaryAttestation = abi.encode(validBefore, type(uint256).max, abi.encodePacked(r, s, v));
 
         vm.prank(RELAYER);
         gateway.processInvoice(invoice, _defaultProcessInvoiceParams(usdc, boundaryAttestation));
@@ -144,7 +149,7 @@ contract GatewayAttestationTest is BaseTest {
         uint256 validBefore = block.timestamp + 365 days;
         bytes32 digest = _invoiceAttestationDigest(invoice, validBefore);
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(wrongPk, digest);
-        bytes memory wrongAttestation = abi.encode(validBefore, abi.encodePacked(r, s, v));
+        bytes memory wrongAttestation = abi.encode(validBefore, type(uint256).max, abi.encodePacked(r, s, v));
 
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.InvalidAttestation.selector);
@@ -159,7 +164,7 @@ contract GatewayAttestationTest is BaseTest {
         uint256 validBefore = block.timestamp + 365 days;
         bytes32 digest = _vaultAttestationDigest(params, validBefore);
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(wrongPk, digest);
-        bytes memory wrongAttestation = abi.encode(validBefore, abi.encodePacked(r, s, v));
+        bytes memory wrongAttestation = abi.encode(validBefore, type(uint256).max, abi.encodePacked(r, s, v));
 
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.InvalidAttestation.selector);
@@ -188,7 +193,7 @@ contract GatewayAttestationTest is BaseTest {
         uint256 validBefore = block.timestamp + 365 days;
         bytes32 digest = _invoiceAttestationDigest(invoice, validBefore);
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(wrongPk, digest);
-        bytes memory wrongAttestation = abi.encode(validBefore, abi.encodePacked(r, s, v));
+        bytes memory wrongAttestation = abi.encode(validBefore, type(uint256).max, abi.encodePacked(r, s, v));
 
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.InvalidAttestation.selector);
@@ -204,7 +209,7 @@ contract GatewayAttestationTest is BaseTest {
         uint256 validBefore = block.timestamp + 365 days;
         bytes32 digest = _invoiceAttestationDigest(invoice, validBefore);
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(wrongPk, digest);
-        bytes memory wrongAttestation = abi.encode(validBefore, abi.encodePacked(r, s, v));
+        bytes memory wrongAttestation = abi.encode(validBefore, type(uint256).max, abi.encodePacked(r, s, v));
 
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.InvalidAttestation.selector);
@@ -230,7 +235,7 @@ contract GatewayAttestationTest is BaseTest {
         _depositToInvoice(invoice, usdc, 100e6);
 
         bytes memory shortSig = new bytes(64); // one byte short
-        bytes memory badAttestation = abi.encode(block.timestamp + 365 days, shortSig);
+        bytes memory badAttestation = abi.encode(block.timestamp + 365 days, type(uint256).max, shortSig);
 
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.InvalidAttestation.selector);
@@ -242,7 +247,7 @@ contract GatewayAttestationTest is BaseTest {
         _depositToInvoice(invoice, usdc, 100e6);
 
         bytes memory longSig = new bytes(66); // one byte too long
-        bytes memory badAttestation = abi.encode(block.timestamp + 365 days, longSig);
+        bytes memory badAttestation = abi.encode(block.timestamp + 365 days, type(uint256).max, longSig);
 
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.InvalidAttestation.selector);
@@ -254,7 +259,7 @@ contract GatewayAttestationTest is BaseTest {
         _depositToVault(params, usdc, 100e6);
 
         bytes memory shortSig = new bytes(64);
-        bytes memory badAttestation = abi.encode(block.timestamp + 365 days, shortSig);
+        bytes memory badAttestation = abi.encode(block.timestamp + 365 days, type(uint256).max, shortSig);
 
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.InvalidAttestation.selector);
@@ -376,7 +381,7 @@ contract GatewayAttestationTest is BaseTest {
         uint256 validBefore = block.timestamp + 365 days;
         bytes32 digest = _invoiceAttestationDigest(invoice, validBefore);
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(ATTESTATION_SIGNER_PK, digest);
-        bytes memory attestation = abi.encode(validBefore, abi.encodePacked(r, s, v));
+        bytes memory attestation = abi.encode(validBefore, type(uint256).max, abi.encodePacked(r, s, v));
 
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.AccountNotActive.selector);
@@ -400,7 +405,7 @@ contract GatewayAttestationTest is BaseTest {
         uint256 validBefore = block.timestamp + 365 days;
         bytes32 digest = _vaultAttestationDigest(params, validBefore);
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(ATTESTATION_SIGNER_PK, digest);
-        bytes memory attestation = abi.encode(validBefore, abi.encodePacked(r, s, v));
+        bytes memory attestation = abi.encode(validBefore, type(uint256).max, abi.encodePacked(r, s, v));
 
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.AccountNotActive.selector);
@@ -459,7 +464,7 @@ contract GatewayAttestationTest is BaseTest {
         Invoice memory invoice = _makeInvoice(usdc, 100e6);
         uint256 validBefore = block.timestamp + 365 days;
 
-        bytes32 onChain = gateway.getInvoiceAttestationDigest(invoice, validBefore);
+        bytes32 onChain = gateway.getInvoiceAttestationDigest(invoice, validBefore, type(uint256).max);
         bytes32 local = _invoiceAttestationDigest(invoice, validBefore);
 
         assertEq(onChain, local, "On-chain and local digest diverged");
@@ -469,7 +474,7 @@ contract GatewayAttestationTest is BaseTest {
         ReusableVaultParams memory params = _makeVaultParams(usdc);
         uint256 validBefore = block.timestamp + 365 days;
 
-        bytes32 onChain = gateway.getVaultAttestationDigest(params, validBefore);
+        bytes32 onChain = gateway.getVaultAttestationDigest(params, validBefore, type(uint256).max);
         bytes32 local = _vaultAttestationDigest(params, validBefore);
 
         assertEq(onChain, local, "On-chain and local digest diverged");
@@ -482,9 +487,9 @@ contract GatewayAttestationTest is BaseTest {
         _depositToInvoice(invoice, usdc, 100e6);
 
         uint256 validBefore = block.timestamp + 365 days;
-        bytes32 digest = gateway.getInvoiceAttestationDigest(invoice, validBefore);
+        bytes32 digest = gateway.getInvoiceAttestationDigest(invoice, validBefore, type(uint256).max);
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(ATTESTATION_SIGNER_PK, digest);
-        bytes memory attestation = abi.encode(validBefore, abi.encodePacked(r, s, v));
+        bytes memory attestation = abi.encode(validBefore, type(uint256).max, abi.encodePacked(r, s, v));
 
         vm.prank(RELAYER);
         gateway.processInvoice(invoice, _defaultProcessInvoiceParams(usdc, attestation));
@@ -498,9 +503,9 @@ contract GatewayAttestationTest is BaseTest {
         _depositToVault(params, usdc, 100e6);
 
         uint256 validBefore = block.timestamp + 365 days;
-        bytes32 digest = gateway.getVaultAttestationDigest(params, validBefore);
+        bytes32 digest = gateway.getVaultAttestationDigest(params, validBefore, type(uint256).max);
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(ATTESTATION_SIGNER_PK, digest);
-        bytes memory attestation = abi.encode(validBefore, abi.encodePacked(r, s, v));
+        bytes memory attestation = abi.encode(validBefore, type(uint256).max, abi.encodePacked(r, s, v));
 
         uint256 recipientBefore = usdc.balanceOf(RECIPIENT);
 
@@ -530,9 +535,9 @@ contract GatewayAttestationTest is BaseTest {
     function test_getInvoiceAttestationDigest_distinctInvoices_distinctDigests() public view {
         uint256 validBefore = block.timestamp + 365 days;
 
-        bytes32 d1 = gateway.getInvoiceAttestationDigest(_makeInvoice(usdc, 100e6), validBefore);
-        bytes32 d2 = gateway.getInvoiceAttestationDigest(_makeInvoice(usdc, 200e6), validBefore);
-        bytes32 d3 = gateway.getInvoiceAttestationDigest(_makeInvoice(weth, 100e6), validBefore);
+        bytes32 d1 = gateway.getInvoiceAttestationDigest(_makeInvoice(usdc, 100e6), validBefore, type(uint256).max);
+        bytes32 d2 = gateway.getInvoiceAttestationDigest(_makeInvoice(usdc, 200e6), validBefore, type(uint256).max);
+        bytes32 d3 = gateway.getInvoiceAttestationDigest(_makeInvoice(weth, 100e6), validBefore, type(uint256).max);
 
         assertNotEq(d1, d2);
         assertNotEq(d1, d3);
@@ -544,10 +549,188 @@ contract GatewayAttestationTest is BaseTest {
     function test_getInvoiceAttestationDigest_differentValidBefore_differentDigest() public view {
         Invoice memory invoice = _makeInvoice(usdc, 100e6);
 
-        bytes32 d1 = gateway.getInvoiceAttestationDigest(invoice, block.timestamp + 1 hours);
-        bytes32 d2 = gateway.getInvoiceAttestationDigest(invoice, block.timestamp + 2 hours);
+        bytes32 d1 = gateway.getInvoiceAttestationDigest(invoice, block.timestamp + 1 hours, type(uint256).max);
+        bytes32 d2 = gateway.getInvoiceAttestationDigest(invoice, block.timestamp + 2 hours, type(uint256).max);
 
         assertNotEq(d1, d2);
+    }
+
+    /* ================ maxOverheadFee attestation bound ================ */
+
+    // The signer commits to a maxOverheadFee in the attestation. A relayer that supplies
+    // overheadFee > maxOverheadFee must be rejected at every settlement entry point,
+    // regardless of how small the gap is (off-by-one check).
+
+    function test_processInvoice_overheadExceedsAttestedMax_reverts() public {
+        Invoice memory invoice = _makeInvoice(usdc, 100e6);
+        _depositToInvoice(invoice, usdc, 100e6);
+
+        uint256 maxOverheadFee = 5e6;
+        bytes memory attestation = _invoiceAttestation(invoice, block.timestamp + 365 days, maxOverheadFee);
+
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.FeeTooHigh.selector);
+        gateway.processInvoice(
+            invoice,
+            ProcessInvoiceParams({
+                paymentToken: usdc,
+                bridgeTokenOut: TokenAmount({token: IERC20(address(0)), amount: 0}),
+                bridgeAmountIn: 0,
+                paymentTokenPrice: _emptyPriceData(),
+                secondTokenPrice: _emptyPriceData(),
+                swapRoute: _noSwapRoute(),
+                overheadFee: maxOverheadFee + 1,
+                bridgeExtraData: "",
+                attestation: attestation
+            })
+        );
+    }
+
+    // overheadFee == maxOverheadFee must be accepted (bound is inclusive).
+    function test_processInvoice_overheadAtAttestedMax_accepted() public {
+        uint256 toAmount = 100e6;
+        Invoice memory invoice = _makeInvoice(usdc, toAmount);
+        _depositToInvoice(invoice, usdc, toAmount);
+
+        uint256 maxOverheadFee = 5e6;
+        bytes memory attestation = _invoiceAttestation(invoice, block.timestamp + 365 days, maxOverheadFee);
+
+        vm.prank(RELAYER);
+        gateway.processInvoice(
+            invoice,
+            ProcessInvoiceParams({
+                paymentToken: usdc,
+                bridgeTokenOut: TokenAmount({token: IERC20(address(0)), amount: 0}),
+                bridgeAmountIn: 0,
+                paymentTokenPrice: _emptyPriceData(),
+                secondTokenPrice: _emptyPriceData(),
+                swapRoute: _noSwapRoute(),
+                overheadFee: maxOverheadFee,
+                bridgeExtraData: "",
+                attestation: attestation
+            })
+        );
+
+        assertEq(usdc.balanceOf(RECIPIENT), toAmount - maxOverheadFee);
+    }
+
+    function test_fastFinishInvoice_overheadExceedsAttestedMax_reverts() public {
+        Invoice memory invoice = _makeInvoice(usdc, 100e6);
+
+        uint256 maxOverheadFee = 3e6;
+        bytes memory attestation = _invoiceAttestation(invoice, block.timestamp + 365 days, maxOverheadFee);
+
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.FeeTooHigh.selector);
+        gateway.fastFinishInvoice(invoice, attestation, maxOverheadFee + 1);
+    }
+
+    function test_claimInvoice_overheadExceedsAttestedMax_reverts() public {
+        uint256 toAmount = 100e6;
+        Invoice memory invoice = _makeInvoice(usdc, toAmount);
+
+        // Simulate bridge delivery
+        address vaultAddr = invoiceFactory.getInvoiceAddress(invoice);
+        _deal(usdc, vaultAddr, toAmount);
+
+        uint256 maxOverheadFee = 4e6;
+        bytes memory attestation = _invoiceAttestation(invoice, block.timestamp + 365 days, maxOverheadFee);
+
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.FeeTooHigh.selector);
+        gateway.claimInvoice(
+            invoice,
+            ClaimInvoiceParams({
+                bridgeTokenOut: TokenAmount({token: usdc, amount: toAmount}),
+                bridgeTokenOutPrice: _emptyPriceData(),
+                toTokenPrice: _emptyPriceData(),
+                swapRoute: _noSwapRoute(),
+                overheadFee: maxOverheadFee + 1,
+                attestation: attestation
+            })
+        );
+    }
+
+    function test_processVaultTransfer_overheadExceedsAttestedMax_reverts() public {
+        ReusableVaultParams memory params = _makeVaultParams(usdc);
+        _depositToVault(params, usdc, 100e6);
+
+        uint256 maxOverheadFee = 2e6;
+        bytes memory attestation = _vaultAttestation(params, block.timestamp + 365 days, maxOverheadFee);
+
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.FeeTooHigh.selector);
+        gateway.processVaultTransfer(
+            params,
+            ProcessVaultTransferParams({
+                paymentToken: usdc,
+                paidAmount: 100e6,
+                bridgeTokenOut: TokenAmount({token: IERC20(address(0)), amount: 0}),
+                bridgeAmountIn: 0,
+                relaySalt: bytes32(0),
+                paymentTokenPrice: _emptyPriceData(),
+                secondTokenPrice: _emptyPriceData(),
+                swapRoute: _noSwapRoute(),
+                overheadFee: maxOverheadFee + 1,
+                bridgeExtraData: "",
+                attestation: attestation
+            })
+        );
+    }
+
+    function test_fastFinishVaultTransfer_overheadExceedsAttestedMax_reverts() public {
+        uint256 bridgeAmount = 100e6;
+        ReusableVaultParams memory params = _makeVaultParams(usdc);
+        address vaultAddr = address(vaultFactory.createReusableVault(params));
+
+        BridgeLandingParams memory landing = _makeLandingParams(vaultAddr, bytes32(uint256(1)), usdc, bridgeAmount);
+        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+
+        uint256 maxOverheadFee = 6e6;
+        bytes memory attestation = _vaultAttestation(params, block.timestamp + 365 days, maxOverheadFee);
+
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.FeeTooHigh.selector);
+        gateway.fastFinishVaultTransfer(
+            landing,
+            params,
+            FastFinishVaultTransferParams({
+                amountToDeliver: bridgeAmount,
+                overheadFee: maxOverheadFee + 1,
+                bridgeTokenOutPrice: usdcPrice,
+                toTokenPrice: usdcPrice,
+                attestation: attestation
+            })
+        );
+    }
+
+    function test_claimVaultTransfer_overheadExceedsAttestedMax_reverts() public {
+        uint256 bridgeAmount = 100e6;
+        ReusableVaultParams memory params = _makeVaultParams(usdc);
+        address vaultAddr = address(vaultFactory.createReusableVault(params));
+
+        BridgeLandingParams memory landing = _makeLandingParams(vaultAddr, bytes32(uint256(1)), usdc, bridgeAmount);
+        address landingAddr = _computeLandingAddr(landing);
+        _deal(usdc, landingAddr, bridgeAmount);
+
+        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+
+        uint256 maxOverheadFee = 7e6;
+        bytes memory attestation = _vaultAttestation(params, block.timestamp + 365 days, maxOverheadFee);
+
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.FeeTooHigh.selector);
+        gateway.claimVaultTransfer(
+            landing,
+            params,
+            ClaimVaultTransferParams({
+                bridgeTokenOutPrice: usdcPrice,
+                toTokenPrice: usdcPrice,
+                swapRoute: _noSwapRoute(),
+                overheadFee: maxOverheadFee + 1,
+                attestation: attestation
+            })
+        );
     }
 
     /* ================ Constructor zero-address validation ================ */
