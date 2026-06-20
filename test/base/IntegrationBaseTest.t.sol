@@ -181,13 +181,11 @@ abstract contract IntegrationBaseTest is BaseTest {
     ///         Uses swapRouterAddr (Uniswap V3 on fork, mockRouter on LOCAL).
     ///         The recipient encoded inside swapData must be address(executor)
     ///         so the executor receives tokenOut and can route it onward.
-    function _makeIntegrationSwapRoute(
-        IERC20 tokenIn,
-        uint256 amountIn,
-        IERC20 tokenOut,
-        uint256 minAmountOut,
-        bytes memory swapData
-    ) internal view returns (SwapRoute memory) {
+    function _makeIntegrationSwapRoute(IERC20 tokenIn, uint256 amountIn, IERC20 tokenOut, bytes memory swapData)
+        internal
+        view
+        returns (SwapRoute memory)
+    {
         return SwapRoute({
             router: swapRouterAddr,
             data: swapData,

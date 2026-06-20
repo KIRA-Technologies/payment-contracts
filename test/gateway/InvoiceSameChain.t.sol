@@ -4,7 +4,7 @@ pragma solidity ^0.8.28;
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 
 import {IKiraPayGateway, InvoiceState, PaymentLifecycleStage} from "../../src/interfaces/IKiraPayGateway.sol";
-import {Invoice, SwapRoute, ClaimInvoiceParams} from "../../src/libraries/KiraPayTypes.sol";
+import {Invoice, SwapRoute, ClaimInvoiceParams, ProcessInvoiceParams} from "../../src/libraries/KiraPayTypes.sol";
 import {TokenAmount} from "../../src/libraries/TokenUtils.sol";
 import {PriceData} from "../../src/interfaces/IKiraPayPricer.sol";
 
@@ -434,31 +434,36 @@ contract InvoiceSameChainTest is BaseTest {
         _assertHandleSwapInvalidBuyPrice(invoice, amountIn);
     }
 
-    function test_processInvoice_withSwap_insufficientAmount_reverts() public {
-        uint256 deposit = 0.5e18; // 0.5 WETH deposited
-        uint256 routeAmountIn = 1e18; // route wants 1 WETH → availableAmount < route.amountIn
+    function test_processInvoice_withSwap_relayerGapCoversShortfall_succeeds() public {
+        // Phase 1 gap mechanism: when swapRoute.amountIn > vault balance, the difference
+        // is pulled atomically from the relayer (msg.sender) via transferFrom.
+        _processInvoice_gap_helper();
+    }
+
+    function _processInvoice_gap_helper() internal {
+        uint256 deposit = 0.5e18;
+        uint256 routeAmountIn = 1e18; // gap = 0.5 WETH from relayer
         Invoice memory invoice = _makeInvoice(usdc, 2990e6);
         _depositToInvoice(invoice, weth, deposit);
 
-        SwapRoute memory route = _makeSwapRoute(weth, routeAmountIn, usdc, 2990e6, RECIPIENT);
-        PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
-        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+        uint256 relayerBalBefore = weth.balanceOf(RELAYER);
 
         vm.prank(RELAYER);
-        vm.expectRevert(IKiraPayGateway.InsufficientAmount.selector);
         gateway.processInvoice(
             invoice,
             _processInvoiceParams(
                 weth,
                 TokenAmount({token: IERC20(address(0)), amount: 0}),
                 0,
-                wethPrice,
-                usdcPrice,
-                route,
+                _makePriceData(address(weth), ETH_PRICE),
+                _makePriceData(address(usdc), USDC_PRICE),
+                _makeSwapRoute(weth, routeAmountIn, usdc, 2990e6, RECIPIENT),
                 "",
                 _invoiceAttestation(invoice, block.timestamp + 365 days)
             )
         );
+
+        assertEq(weth.balanceOf(RELAYER), relayerBalBefore - (routeAmountIn - deposit), "relayer gap not pulled");
     }
 
     function test_processInvoice_slippageTooHigh_reverts() public {
@@ -505,7 +510,7 @@ contract InvoiceSameChainTest is BaseTest {
         emit IKiraPayGateway.InvoiceLifecycleUpdated(
             invoiceHash, PaymentLifecycleStage.FAST_FINISHED, ACCOUNT_ID, false
         );
-        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days), 0);
 
         // Recipient received payment from relayer
         assertEq(usdc.balanceOf(RECIPIENT), recipientBefore + toAmount);
@@ -518,7 +523,7 @@ contract InvoiceSameChainTest is BaseTest {
         bytes32 invoiceHash = keccak256(abi.encode(invoice));
 
         vm.prank(RELAYER);
-        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days), 0);
 
         assertEq(gateway.invoiceFastFinisher(invoiceHash), RELAYER);
     }
@@ -529,7 +534,7 @@ contract InvoiceSameChainTest is BaseTest {
 
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.WrongChain.selector);
-        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days), 0);
     }
 
     function test_fastFinishInvoice_expired_reverts() public {
@@ -541,18 +546,18 @@ contract InvoiceSameChainTest is BaseTest {
 
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.InvoiceExpired.selector);
-        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days), 0);
     }
 
     function test_fastFinishInvoice_alreadyFastFinished_reverts() public {
         Invoice memory invoice = _makeInvoice(usdc, 100e6);
 
         vm.prank(RELAYER);
-        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days), 0);
 
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.InvoiceAlreadyFastFinished.selector);
-        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days), 0);
     }
 
     function test_fastFinishInvoice_alreadyClaimed_reverts() public {
@@ -568,7 +573,7 @@ contract InvoiceSameChainTest is BaseTest {
         // Now fastFinish should fail because it's already COMPLETE
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.InvoiceAlreadyClaimed.selector);
-        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days), 0);
     }
 
     /* ================ claimInvoice — no fast finish ================ */
@@ -594,6 +599,7 @@ contract InvoiceSameChainTest is BaseTest {
                 bridgeTokenOutPrice: _emptyPriceData(),
                 toTokenPrice: _emptyPriceData(),
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 attestation: _invoiceAttestation(invoice, block.timestamp + 365 days)
             })
         );
@@ -608,7 +614,7 @@ contract InvoiceSameChainTest is BaseTest {
 
         // Fast-finish first
         vm.prank(RELAYER);
-        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days), 0);
 
         // Bridge delivers funds to vault
         address vaultAddr = invoiceFactory.getInvoiceAddress(invoice);
@@ -624,6 +630,7 @@ contract InvoiceSameChainTest is BaseTest {
                 bridgeTokenOutPrice: _emptyPriceData(),
                 toTokenPrice: _emptyPriceData(),
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 attestation: _invoiceAttestation(invoice, block.timestamp + 365 days)
             })
         );
@@ -667,6 +674,7 @@ contract InvoiceSameChainTest is BaseTest {
                 bridgeTokenOutPrice: usdcPrice,
                 toTokenPrice: wethPrice,
                 swapRoute: route,
+                overheadFee: 0,
                 attestation: _invoiceAttestation(invoice, block.timestamp + 365 days)
             })
         );
@@ -715,6 +723,7 @@ contract InvoiceSameChainTest is BaseTest {
                 bridgeTokenOutPrice: _emptyPriceData(),
                 toTokenPrice: _emptyPriceData(),
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 attestation: _invoiceAttestation(invoice, block.timestamp + 365 days)
             })
         );
@@ -733,6 +742,7 @@ contract InvoiceSameChainTest is BaseTest {
                 bridgeTokenOutPrice: _emptyPriceData(),
                 toTokenPrice: _emptyPriceData(),
                 swapRoute: route,
+                overheadFee: 0,
                 attestation: attestation
             })
         );
@@ -751,6 +761,7 @@ contract InvoiceSameChainTest is BaseTest {
                 bridgeTokenOutPrice: _emptyPriceData(),
                 toTokenPrice: _emptyPriceData(),
                 swapRoute: route,
+                overheadFee: 0,
                 attestation: attestation
             })
         );
@@ -771,6 +782,7 @@ contract InvoiceSameChainTest is BaseTest {
                 bridgeTokenOutPrice: _emptyPriceData(),
                 toTokenPrice: _emptyPriceData(),
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 attestation: _invoiceAttestation(invoice, block.timestamp + 365 days)
             })
         );
@@ -786,6 +798,7 @@ contract InvoiceSameChainTest is BaseTest {
                 bridgeTokenOutPrice: _emptyPriceData(),
                 toTokenPrice: _emptyPriceData(),
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 attestation: _invoiceAttestation(invoice, block.timestamp + 365 days)
             })
         );
@@ -803,6 +816,7 @@ contract InvoiceSameChainTest is BaseTest {
                 bridgeTokenOutPrice: _emptyPriceData(),
                 toTokenPrice: _emptyPriceData(),
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 attestation: _invoiceAttestation(invoice, block.timestamp + 365 days)
             })
         );
@@ -820,6 +834,7 @@ contract InvoiceSameChainTest is BaseTest {
                 bridgeTokenOutPrice: _emptyPriceData(),
                 toTokenPrice: _emptyPriceData(),
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 attestation: _invoiceAttestation(invoice, block.timestamp + 365 days)
             })
         );
@@ -920,6 +935,8 @@ contract InvoiceSameChainTest is BaseTest {
         uint256 collectorBefore = usdc.balanceOf(address(feeManager));
         uint256 recipientBefore = usdc.balanceOf(RECIPIENT);
 
+        vm.expectEmit(true, false, false, true);
+        emit IKiraPayGateway.FeeCollected(address(usdc), expectedFee, 0);
         vm.prank(RELAYER);
         gateway.processInvoice(
             invoice, _defaultProcessInvoiceParams(usdc, _invoiceAttestation(invoice, block.timestamp + 365 days))
@@ -956,6 +973,8 @@ contract InvoiceSameChainTest is BaseTest {
             collectorBefore: usdc.balanceOf(address(feeManager))
         });
 
+        vm.expectEmit(true, false, false, true);
+        emit IKiraPayGateway.FeeCollected(address(usdc), amounts.expectedFee, 0);
         vm.prank(RELAYER);
         gateway.processInvoice(
             invoice,
@@ -976,6 +995,207 @@ contract InvoiceSameChainTest is BaseTest {
         assertEq(usdc.balanceOf(RECIPIENT), balances.recipientBefore + amounts.amountOut - amounts.expectedFee);
         assertEq(usdc.balanceOf(REFUND_ADDR), balances.refundBefore);
         assertEq(usdc.balanceOf(address(feeManager)), balances.collectorBefore + amounts.expectedFee);
+    }
+
+    function test_processInvoice_sameChain_noSwap_overheadFee_usesBaseBpsAndAddsToFee() public {
+        // Same-chain no-swap is a direct delivery: isRouted is always false → baseBps applies.
+        // protocolFee is computed on (toAmount - overheadFee) so routing costs are excluded from the bps basis.
+        // totalFee = (baseBps * (toAmount - overheadFee) / 10_000) + overheadFee.
+        uint16 baseBps = 30;
+        uint16 routedBps = 50;
+        _setFeeConfig(baseBps, routedBps);
+
+        uint256 toAmount = 1000e6;
+        uint256 overheadFee = 5e6;
+        // baseBps always applies on same-chain no-swap regardless of overheadFee.
+        uint256 bpsFee = ((toAmount - overheadFee) * uint256(baseBps)) / 10_000; // 2.985e6
+        uint256 totalFee = bpsFee + overheadFee; // 7.985e6
+
+        Invoice memory invoice = _makeInvoice(usdc, toAmount);
+        _depositToInvoice(invoice, usdc, toAmount);
+
+        uint256 recipientBefore = usdc.balanceOf(RECIPIENT);
+        uint256 collectorBefore = usdc.balanceOf(address(feeManager));
+
+        ProcessInvoiceParams memory params =
+            _defaultProcessInvoiceParams(usdc, _invoiceAttestation(invoice, block.timestamp + 365 days));
+        params.overheadFee = overheadFee;
+
+        vm.prank(RELAYER);
+        gateway.processInvoice(invoice, params);
+
+        assertEq(usdc.balanceOf(RECIPIENT) - recipientBefore, toAmount - totalFee, "recipient net");
+        assertEq(usdc.balanceOf(address(feeManager)) - collectorBefore, totalFee, "feeManager total");
+    }
+
+    function test_processInvoice_sameChain_withSwap_overheadFee_deductedFromSwapOutput() public {
+        // Swap path: executor applies routedBps on (toAmount - overheadFee), then adds overheadFee.
+        // Surplus above the invoice cap routes to RECIPIENT.
+        // toAmount must satisfy the price-derived minimum: 1 WETH at $3000 with 1% slippage → floor 2970e6.
+        uint16 routedBps = 100; // 1%
+        _setFeeConfig(10, routedBps);
+
+        uint256 toAmount = 3000e6; // >= 2970e6 price floor ✓
+        uint256 swapAmountOut = 3100e6; // router returns 100e6 above toAmount
+        uint256 overheadFee = 5e6;
+        // Fee basis is (toAmount - overheadFee); overhead excluded from bps computation.
+        uint256 bpsFee = ((toAmount - overheadFee) * uint256(routedBps)) / 10_000; // 29.95e6
+        uint256 totalFee = bpsFee + overheadFee; // 34.95e6
+        // Recipient = (toAmount - totalFee) direct + 100e6 surplus = swapAmountOut - totalFee.
+        uint256 expectedRecipient = swapAmountOut - totalFee;
+
+        Invoice memory invoice = _makeInvoice(usdc, toAmount);
+        _depositToInvoice(invoice, weth, 1e18);
+
+        uint256 recipientBefore = usdc.balanceOf(RECIPIENT);
+        uint256 collectorBefore = usdc.balanceOf(address(feeManager));
+
+        _processInvoiceWethToUsdcWithOverhead(invoice, 1e18, swapAmountOut, overheadFee);
+
+        assertEq(usdc.balanceOf(RECIPIENT) - recipientBefore, expectedRecipient, "recipient net");
+        assertEq(usdc.balanceOf(address(feeManager)) - collectorBefore, totalFee, "feeManager total");
+    }
+
+    function test_claimInvoice_noSwap_overheadFee_addedToRoutedFee() public {
+        // claimInvoice is always a bridged settlement, so isRouted = true regardless of overhead.
+        // protocolFee basis = toAmount - overheadFee; totalFee = protocolFee + overheadFee.
+        uint16 routedBps = 50;
+        _setFeeConfig(10, routedBps);
+
+        uint256 toAmount = 1000e6;
+        uint256 overheadFee = 3e6;
+        uint256 bpsFee = ((toAmount - overheadFee) * uint256(routedBps)) / 10_000; // 4.985e6
+        uint256 totalFee = bpsFee + overheadFee; // 7.985e6
+
+        Invoice memory invoice = _makeInvoice(usdc, toAmount);
+        _deal(usdc, invoiceFactory.getInvoiceAddress(invoice), toAmount);
+
+        uint256 recipientBefore = usdc.balanceOf(RECIPIENT);
+        uint256 collectorBefore = usdc.balanceOf(address(feeManager));
+
+        vm.prank(RELAYER);
+        gateway.claimInvoice(
+            invoice,
+            ClaimInvoiceParams({
+                bridgeTokenOut: TokenAmount({token: usdc, amount: toAmount}),
+                bridgeTokenOutPrice: _emptyPriceData(),
+                toTokenPrice: _emptyPriceData(),
+                swapRoute: _noSwapRoute(),
+                overheadFee: overheadFee,
+                attestation: _invoiceAttestation(invoice, block.timestamp + 365 days)
+            })
+        );
+
+        assertEq(usdc.balanceOf(RECIPIENT) - recipientBefore, toAmount - totalFee, "recipient net");
+        assertEq(usdc.balanceOf(address(feeManager)) - collectorBefore, totalFee, "feeManager total");
+    }
+
+    function test_fastFinishInvoice_overheadFee_feesChargedAtFastFinishTime() public {
+        // Overhead is charged at fast-finish time from the relayer's fronted amount.
+        // isRouted = true because overheadFee > 0. Relayer spends toAmount; recipient and
+        // feeManager split it; the subsequent claimInvoice repays the relayer without charging fees again.
+        uint16 routedBps = 50;
+        _setFeeConfig(10, routedBps);
+
+        uint256 toAmount = 1000e6;
+        uint256 overheadFee = 3e6;
+        uint256 bpsFee = ((toAmount - overheadFee) * uint256(routedBps)) / 10_000; // 4.985e6 — routed because overhead > 0
+        uint256 totalFee = bpsFee + overheadFee; // 7.985e6
+
+        Invoice memory invoice = _makeInvoice(usdc, toAmount);
+
+        uint256 recipientBefore = usdc.balanceOf(RECIPIENT);
+        uint256 collectorBefore = usdc.balanceOf(address(feeManager));
+        uint256 relayerBefore = usdc.balanceOf(RELAYER);
+
+        vm.expectEmit(true, false, false, true);
+        emit IKiraPayGateway.FeeCollected(address(usdc), bpsFee, overheadFee);
+        vm.prank(RELAYER);
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days), overheadFee);
+
+        assertEq(usdc.balanceOf(RECIPIENT) - recipientBefore, toAmount - totalFee, "recipient net");
+        assertEq(usdc.balanceOf(address(feeManager)) - collectorBefore, totalFee, "feeManager total");
+        // Relayer fronts the full gross amount; fee is carved out before delivery.
+        assertEq(relayerBefore - usdc.balanceOf(RELAYER), toAmount, "relayer spent");
+    }
+
+    function test_claimInvoice_withSwap_overheadFee_deductedFromSwapOutput() public {
+        // Bridge delivers USDC; claimInvoice swaps USDC→WETH via _swapAndSettleInvoiceClaim →
+        // _collectFeeFromExecutor. Fee base = invoice.toAmount (isInvoice=true), overhead added on top.
+        uint16 routedBps = 50;
+        _setFeeConfig(10, routedBps);
+        uint256 bridgeAmount = 3000e6;
+        uint256 swapOut = 1.1e18; // 0.1e18 surplus above invoice.toAmount
+        uint256 overheadFee = 5e15; // 0.005 WETH
+        uint256 feeExpected = ((1e18 - overheadFee) * uint256(routedBps)) / 10_000 + overheadFee; // 4.975e15 + 5e15 = 9.975e15
+
+        Invoice memory invoice = _makeInvoice(weth, 1e18);
+        _deal(usdc, invoiceFactory.getInvoiceAddress(invoice), bridgeAmount);
+
+        uint256 recipientBefore = weth.balanceOf(RECIPIENT);
+        uint256 collectorBefore = weth.balanceOf(address(feeManager));
+
+        _claimInvoiceUsdcToWethWithOverhead(invoice, bridgeAmount, swapOut, overheadFee);
+
+        // Surplus above invoice.toAmount flows to surplusRecipient (RECIPIENT); total = swapOut - fee.
+        assertEq(weth.balanceOf(address(feeManager)) - collectorBefore, feeExpected, "feeManager total");
+        assertEq(weth.balanceOf(RECIPIENT) - recipientBefore, swapOut - feeExpected, "recipient net");
+    }
+
+    function test_claimInvoice_withFastFinish_overheadFee_noDoubleCharge() public {
+        // Overhead is charged once at fast-finish time. When the bridge delivers and claimInvoice
+        // is called with a fast-finisher present, vault funds repay the relayer with no additional
+        // fee — even if overheadFee is non-zero in ClaimInvoiceParams.
+        uint16 routedBps = 50;
+        _setFeeConfig(10, routedBps);
+        uint256 toAmount = 1000e6;
+        uint256 overheadFee = 3e6;
+        uint256 totalFee = ((toAmount - overheadFee) * uint256(routedBps)) / 10_000 + overheadFee; // 4.985e6 + 3e6 = 7.985e6
+
+        Invoice memory invoice = _makeInvoice(usdc, toAmount);
+        bytes memory attestation = _invoiceAttestation(invoice, block.timestamp + 365 days);
+
+        // Phase 1: fast-finish charges fee once from relayer's fronted amount.
+        vm.prank(RELAYER);
+        gateway.fastFinishInvoice(invoice, attestation, overheadFee);
+        uint256 collectorAfterFF = usdc.balanceOf(address(feeManager));
+        assertEq(collectorAfterFF, totalFee, "fee charged at FF");
+
+        // Phase 2: bridge delivers; claim repays relayer with no additional fee.
+        _deal(usdc, invoiceFactory.getInvoiceAddress(invoice), toAmount);
+        uint256 relayerBefore = usdc.balanceOf(RELAYER);
+
+        vm.prank(RELAYER);
+        gateway.claimInvoice(
+            invoice,
+            ClaimInvoiceParams({
+                bridgeTokenOut: TokenAmount({token: usdc, amount: toAmount}),
+                bridgeTokenOutPrice: _emptyPriceData(),
+                toTokenPrice: _emptyPriceData(),
+                swapRoute: _noSwapRoute(),
+                overheadFee: overheadFee, // present but must NOT be charged again in FF repay path
+                attestation: attestation
+            })
+        );
+
+        assertEq(usdc.balanceOf(RELAYER) - relayerBefore, toAmount, "relayer repaid full amount");
+        assertEq(usdc.balanceOf(address(feeManager)), collectorAfterFF, "no double fee during claim");
+    }
+
+    function test_processInvoice_sameChain_noSwap_feeTooHigh_reverts() public {
+        // When overhead alone equals the invoice amount, require(fee < amountBeforeFee) in
+        // collectFeeFromGateway reverts with FeeTooHigh.
+        uint256 toAmount = 100e6;
+        Invoice memory invoice = _makeInvoice(usdc, toAmount);
+        _depositToInvoice(invoice, usdc, toAmount);
+
+        ProcessInvoiceParams memory params =
+            _defaultProcessInvoiceParams(usdc, _invoiceAttestation(invoice, block.timestamp + 365 days));
+        params.overheadFee = toAmount; // overhead alone = full amount → fee >= toAmount
+
+        vm.prank(RELAYER);
+        vm.expectRevert(IKiraPayGateway.FeeTooHigh.selector);
+        gateway.processInvoice(invoice, params);
     }
 
     /* ================ Helpers ================ */
@@ -1070,6 +1290,49 @@ contract InvoiceSameChainTest is BaseTest {
                 "",
                 attestation
             )
+        );
+    }
+
+    /// @dev Same as _processInvoiceWethToUsdc but with a non-zero overheadFee.
+    function _processInvoiceWethToUsdcWithOverhead(
+        Invoice memory invoice,
+        uint256 amountIn,
+        uint256 amountOut,
+        uint256 overheadFee
+    ) internal {
+        PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
+        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+        SwapRoute memory route = _makeSwapRoute(weth, amountIn, usdc, amountOut, invoice.recipientAddress);
+        bytes memory attestation = _invoiceAttestation(invoice, block.timestamp + 365 days);
+        ProcessInvoiceParams memory params = _processInvoiceParams(
+            weth, TokenAmount({token: IERC20(address(0)), amount: 0}), 0, wethPrice, usdcPrice, route, "", attestation
+        );
+        params.overheadFee = overheadFee;
+        vm.prank(RELAYER);
+        gateway.processInvoice(invoice, params);
+    }
+
+    /// @dev Isolated to avoid stack-too-deep: invoice pays WETH, bridge delivers USDC, swap USDC→WETH.
+    function _claimInvoiceUsdcToWethWithOverhead(
+        Invoice memory invoice,
+        uint256 bridgeAmount,
+        uint256 swapOut,
+        uint256 overheadFee
+    ) internal {
+        SwapRoute memory route = _makeSwapRoute(usdc, bridgeAmount, weth, swapOut, RECIPIENT);
+        PriceData memory usdcPrice = _makePriceData(address(usdc), USDC_PRICE);
+        PriceData memory wethPrice = _makePriceData(address(weth), ETH_PRICE);
+        vm.prank(RELAYER);
+        gateway.claimInvoice(
+            invoice,
+            ClaimInvoiceParams({
+                bridgeTokenOut: TokenAmount({token: usdc, amount: bridgeAmount}),
+                bridgeTokenOutPrice: usdcPrice,
+                toTokenPrice: wethPrice,
+                swapRoute: route,
+                overheadFee: overheadFee,
+                attestation: _invoiceAttestation(invoice, block.timestamp + 365 days)
+            })
         );
     }
 }

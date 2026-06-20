@@ -218,7 +218,7 @@ contract GatewayAdminTest is BaseTest {
         Invoice memory invoice = _makeInvoice(usdc, 100e6);
         vm.prank(RELAYER);
         vm.expectRevert(IKiraPayGateway.ContractPaused.selector);
-        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days), 0);
     }
 
     function test_paused_claimInvoice_reverts() public {
@@ -236,6 +236,7 @@ contract GatewayAdminTest is BaseTest {
                 bridgeTokenOutPrice: _emptyPriceData(),
                 toTokenPrice: _emptyPriceData(),
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 attestation: _invoiceAttestation(invoice, block.timestamp + 365 days)
             })
         );
@@ -272,10 +273,12 @@ contract GatewayAdminTest is BaseTest {
                 paymentToken: usdc,
                 paidAmount: 100e6,
                 bridgeTokenOut: emptyTa,
+                bridgeAmountIn: 0,
                 relaySalt: bytes32(0),
                 paymentTokenPrice: _emptyPriceData(),
                 secondTokenPrice: _emptyPriceData(),
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 bridgeExtraData: "",
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
             })
@@ -399,7 +402,7 @@ contract GatewayAdminTest is BaseTest {
         Invoice memory invoice = _makeInvoice(usdc, 100e6);
         vm.prank(makeAddr("notRelayer"));
         vm.expectRevert(IKiraPayGateway.NotRelayer.selector);
-        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days));
+        gateway.fastFinishInvoice(invoice, _invoiceAttestation(invoice, block.timestamp + 365 days), 0);
     }
 
     function test_processVaultTransfer_notRelayer_reverts() public {
@@ -413,10 +416,12 @@ contract GatewayAdminTest is BaseTest {
                 paymentToken: usdc,
                 paidAmount: 100e6,
                 bridgeTokenOut: emptyTa,
+                bridgeAmountIn: 0,
                 relaySalt: bytes32(0),
                 paymentTokenPrice: _emptyPriceData(),
                 secondTokenPrice: _emptyPriceData(),
                 swapRoute: _noSwapRoute(),
+                overheadFee: 0,
                 bridgeExtraData: "",
                 attestation: _vaultAttestation(params, block.timestamp + 365 days)
             })

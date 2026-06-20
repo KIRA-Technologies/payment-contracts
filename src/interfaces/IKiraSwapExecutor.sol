@@ -30,6 +30,9 @@ interface IKiraSwapExecutor {
         bool isInvoice;
         bool collectFee;
         bytes32 accountId;
+        /// Swap and bridge fee estimate added on top of the protocol fee.
+        /// Only applied when collectFee = true. Pass 0 to charge bps-only protocol fee.
+        uint256 overheadFee;
     }
 
     /* ================ Errors ================ */
@@ -43,6 +46,7 @@ interface IKiraSwapExecutor {
     error HandlerNotApproved();
     error SwapFailed();
     error InsufficientOutput();
+    error FeeTooHigh();
 
     /* ================ Events ================ */
 

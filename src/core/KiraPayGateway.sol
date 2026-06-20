@@ -45,13 +45,13 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
 
     /* ================ EIP-712 (attestation) ================ */
 
-    /// @dev keccak256("InvoiceAttestation(bytes32 invoiceHash,uint256 validBefore)")
+    /// @dev keccak256("InvoiceAttestation(bytes32 invoiceHash,uint256 validBefore,uint256 maxOverheadFee)")
     bytes32 private constant INVOICE_ATTESTATION_TYPEHASH =
-        keccak256("InvoiceAttestation(bytes32 invoiceHash,uint256 validBefore)");
+        keccak256("InvoiceAttestation(bytes32 invoiceHash,uint256 validBefore,uint256 maxOverheadFee)");
 
-    /// @dev keccak256("VaultAttestation(bytes32 paramHash,uint256 validBefore)")
+    /// @dev keccak256("VaultAttestation(bytes32 paramHash,uint256 validBefore,uint256 maxOverheadFee)")
     bytes32 private constant VAULT_ATTESTATION_TYPEHASH =
-        keccak256("VaultAttestation(bytes32 paramHash,uint256 validBefore)");
+        keccak256("VaultAttestation(bytes32 paramHash,uint256 validBefore,uint256 maxOverheadFee)");
 
     /* ================ State ================ */
 
@@ -273,7 +273,8 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         nonReentrant
     {
         // Validate the invoice and attestation.
-        bytes32 invoiceHash = _validateInvoiceAttestation(invoice, params.attestation);
+        (bytes32 invoiceHash, uint256 maxOverheadFee) = _validateInvoiceAttestation(invoice, params.attestation);
+        require(params.overheadFee <= maxOverheadFee, FeeTooHigh());
         require(invoiceStates[invoiceHash] == InvoiceState.UNSEEN, InvoiceAlreadyProcessed());
         require(!isInvoiceExpired(invoice), InvoiceExpired());
 
@@ -286,6 +287,19 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         uint256 paymentTokenConsumed;
         bool finalCallSuccess;
         bool isSameChain = invoice.toChainId == block.chainid;
+
+        // If the route requires more input than the vault balance, pull the difference from the
+        // relayer atomically so downstream logic sees a fully-funded availableAmount.
+        // totalNeeded: with swap → swapRoute.amountIn; same-chain no-swap → invoice.toAmount;
+        //              cross-chain no-swap → bridgeAmountIn.
+        uint256 totalNeeded = params.swapRoute.router != address(0)
+            ? params.swapRoute.amountIn
+            : (isSameChain ? invoice.toAmount : params.bridgeAmountIn);
+        if (totalNeeded > availableAmount) {
+            uint256 gap = totalNeeded - availableAmount;
+            TokenUtils.transferFrom(params.paymentToken, msg.sender, address(this), gap);
+            availableAmount += gap;
+        }
 
         if (isSameChain) {
             //------ SAME CHAIN PAYMENT ------//
@@ -301,7 +315,8 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
                     paymentTokenPrice: params.paymentTokenPrice,
                     secondTokenPrice: params.secondTokenPrice,
                     swapRoute: params.swapRoute,
-                    availableAmount: availableAmount
+                    availableAmount: availableAmount,
+                    overheadFee: params.overheadFee
                 });
 
             // Process the invoice on the same chain.
@@ -348,14 +363,15 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
     }
 
     /// @inheritdoc IKiraPayGateway
-    function fastFinishInvoice(Invoice calldata invoice, bytes calldata attestation)
+    function fastFinishInvoice(Invoice calldata invoice, bytes calldata attestation, uint256 overheadFee)
         external
         onlyRelayer
         whenNotPaused
         nonReentrant
     {
         // Validate the invoice and attestation.
-        bytes32 invoiceHash = _validateInvoiceAttestation(invoice, attestation);
+        (bytes32 invoiceHash, uint256 maxOverheadFee) = _validateInvoiceAttestation(invoice, attestation);
+        require(overheadFee <= maxOverheadFee, FeeTooHigh());
         require(invoice.toChainId == block.chainid, WrongChain());
         require(!isInvoiceExpired(invoice), InvoiceExpired());
         require(invoiceStates[invoiceHash] != InvoiceState.COMPLETE, InvoiceAlreadyClaimed());
@@ -368,8 +384,9 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         TokenUtils.transferFrom(invoice.toToken, msg.sender, address(this), invoice.toAmount);
         KiraGatewayLib.GatewayConfig memory cfg = _gatewayCfg();
 
-        // Collect the protocol fee.
-        uint256 netAmount = cfg.collectFeeFromGateway(invoice.toToken, invoice.toAmount, false, invoice.accountId);
+        // fastFinish is always a cross-chain settlement — isRouted is always true.
+        uint256 netAmount =
+            cfg.collectFeeFromGateway(invoice.toToken, invoice.toAmount, true, invoice.accountId, overheadFee);
 
         // Deliver the funds to the recipient or to the payment handler.
         bool finalCallSuccess = cfg.deliver(invoice.toToken, invoice.recipientAddress, invoice.finalCallData, netAmount);
@@ -387,7 +404,8 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         nonReentrant
     {
         // Validate the invoice and attestation.
-        bytes32 invoiceHash = _validateInvoiceAttestation(invoice, claimParams.attestation);
+        (bytes32 invoiceHash, uint256 maxOverheadFee) = _validateInvoiceAttestation(invoice, claimParams.attestation);
+        require(claimParams.overheadFee <= maxOverheadFee, FeeTooHigh());
         require(invoice.toChainId == block.chainid, WrongChain());
         require(invoiceStates[invoiceHash] != InvoiceState.COMPLETE, InvoiceAlreadyClaimed());
 
@@ -405,7 +423,8 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
                 token: claimParams.bridgeTokenOut.token, amount: claimParams.bridgeTokenOut.amount
             }),
             fastFinisher: invoiceFastFinisher[invoiceHash],
-            availableAmount: availableAmount
+            availableAmount: availableAmount,
+            overheadFee: claimParams.overheadFee
         });
 
         // Claim the invoice
@@ -464,7 +483,8 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         ProcessVaultTransferParams calldata processParams
     ) external onlyRelayer whenNotPaused nonReentrant {
         // Validate the vault and attestation.
-        _validateVaultAttestation(vaultParams, processParams.attestation);
+        uint256 maxOverheadFee = _validateVaultAttestation(vaultParams, processParams.attestation);
+        require(processParams.overheadFee <= maxOverheadFee, FeeTooHigh());
         require(processParams.paidAmount > 0, ZeroAmount());
         require(!isVaultExpired(vaultParams), VaultExpired());
 
@@ -487,10 +507,25 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         );
         require(availableAmount == processParams.paidAmount, NotPaidAmount());
 
+        bool isSameChain = vaultParams.toChainId == block.chainid;
+
+        // If the route requires more input than the swept amount, pull the difference from the
+        // relayer atomically so downstream logic sees a fully-funded availableAmount.
+        // totalNeeded: with swap → swapRoute.amountIn; same-chain no-swap → paidAmount (no-op);
+        //              cross-chain no-swap → bridgeAmountIn (exact source-side bridge input).
+        uint256 totalNeeded = processParams.swapRoute.router != address(0)
+            ? processParams.swapRoute.amountIn
+            : (isSameChain ? processParams.paidAmount : processParams.bridgeAmountIn);
+        if (totalNeeded > availableAmount) {
+            uint256 gap = totalNeeded - availableAmount;
+            TokenUtils.transferFrom(processParams.paymentToken, msg.sender, address(this), gap);
+            availableAmount += gap;
+        }
+
         KiraGatewayLib.GatewayConfig memory cfg = _gatewayCfg();
         bool finalCallSuccess;
 
-        if (vaultParams.toChainId == block.chainid) {
+        if (isSameChain) {
             //------ SAME CHAIN PAYMENT ------//
 
             // Landing must not be claimed yet.
@@ -507,13 +542,17 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
                     paymentTokenPrice: processParams.paymentTokenPrice,
                     secondTokenPrice: processParams.secondTokenPrice,
                     swapRoute: processParams.swapRoute,
-                    availableAmount: availableAmount
+                    availableAmount: availableAmount,
+                    overheadFee: processParams.overheadFee
                 });
 
             // Process the vault transfer on the same chain.
             finalCallSuccess = cfg.processVaultTransferSameChain(vaultParams, sameChainParams);
         } else {
             //------ CROSS-CHAIN PAYMENT --//
+
+            // overheadFee is recovered at claim time via claim
+            require(processParams.overheadFee == 0, FeeTooHigh());
 
             // Landing must not be used yet.
             require(!bridgeLandingUsed[landingAddr], LandingAlreadyUsed());
@@ -545,9 +584,7 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
 
         emit VaultLifecycleUpdated(
             bytes32(uint256(uint160(address(reusableVault)))),
-            vaultParams.toChainId == block.chainid
-                ? PaymentLifecycleStage.PROCESSED_SAME_CHAIN
-                : PaymentLifecycleStage.PROCESSED_CROSS_CHAIN,
+            isSameChain ? PaymentLifecycleStage.PROCESSED_SAME_CHAIN : PaymentLifecycleStage.PROCESSED_CROSS_CHAIN,
             bytes32(uint256(uint160(landingAddr))),
             vaultParams.accountId,
             finalCallSuccess
@@ -561,7 +598,8 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         FastFinishVaultTransferParams calldata fastFinishParams
     ) external onlyRelayer whenNotPaused nonReentrant {
         // Validate the vault and attestation.
-        _validateVaultAttestation(vaultParams, fastFinishParams.attestation);
+        uint256 maxOverheadFee = _validateVaultAttestation(vaultParams, fastFinishParams.attestation);
+        require(fastFinishParams.overheadFee <= maxOverheadFee, FeeTooHigh());
         require(!isVaultExpired(vaultParams), VaultExpired());
         require(vaultParams.toChainId == block.chainid, WrongChain());
         require(landing.vaultAddr == VAULT_FACTORY.getReusableVaultAddress(vaultParams), LandingVaultMismatch());
@@ -594,9 +632,12 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         // Pull toToken from relayer and deliver to recipient.
         TokenUtils.transferFrom(vaultParams.toToken, msg.sender, address(this), fastFinishParams.amountToDeliver);
 
-        // Collect the protocol fee.
         uint256 netAmount = cfg.collectFeeFromGateway(
-            vaultParams.toToken, fastFinishParams.amountToDeliver, false, vaultParams.accountId
+            vaultParams.toToken,
+            fastFinishParams.amountToDeliver,
+            true,
+            vaultParams.accountId,
+            fastFinishParams.overheadFee
         );
 
         // Deliver the funds to the recipient or to the payment handler.
@@ -619,18 +660,25 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         ClaimVaultTransferParams calldata claimParams
     ) external onlyRelayer whenNotPaused nonReentrant {
         // Validate the landing and attestation.
-        _validateVaultAttestation(vaultParams, claimParams.attestation);
+        {
+            uint256 maxOverheadFee = _validateVaultAttestation(vaultParams, claimParams.attestation);
+            require(claimParams.overheadFee <= maxOverheadFee, FeeTooHigh());
+        }
         require(vaultParams.toChainId == block.chainid, WrongChain());
         require(landing.vaultAddr == VAULT_FACTORY.getReusableVaultAddress(vaultParams), LandingVaultMismatch());
 
-        // Validate the landing.
-        (address landingAddr, bytes32 salt) = KiraGatewayLib.landingAddress(BRIDGE_LANDING_IMPL, landing);
-        require(!landingClaimed[landingAddr], LandingAlreadyClaimed());
-        landingClaimed[landingAddr] = true;
+        // Validate the landing
+        address landingAddr;
+        {
+            bytes32 salt;
+            (landingAddr, salt) = KiraGatewayLib.landingAddress(BRIDGE_LANDING_IMPL, landing);
+            require(!landingClaimed[landingAddr], LandingAlreadyClaimed());
+            landingClaimed[landingAddr] = true;
 
-        // Deploy landing clone if not yet deployed.
-        if (landingAddr.code.length == 0) {
-            Clones.cloneDeterministic(BRIDGE_LANDING_IMPL, salt);
+            // Deploy landing clone if not yet deployed.
+            if (landingAddr.code.length == 0) {
+                Clones.cloneDeterministic(BRIDGE_LANDING_IMPL, salt);
+            }
         }
         // Get the deliver token.
         IERC20 deliverToken = landing.bridgeTokenOut.token;
@@ -649,7 +697,8 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
                 landing.bridgeTokenOut.amount,
                 claimParams.bridgeTokenOutPrice,
                 claimParams.toTokenPrice,
-                claimParams.swapRoute
+                claimParams.swapRoute,
+                claimParams.overheadFee
             );
 
         emit VaultLifecycleUpdated(
@@ -737,7 +786,7 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
     }
 
     /// @inheritdoc IKiraPayGateway
-    function getInvoiceAttestationDigest(Invoice calldata invoice, uint256 validBefore)
+    function getInvoiceAttestationDigest(Invoice calldata invoice, uint256 validBefore, uint256 maxOverheadFee)
         external
         view
         returns (bytes32)
@@ -750,13 +799,14 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
             mstore(ptr, th)
             mstore(add(ptr, 0x20), invoiceHash)
             mstore(add(ptr, 0x40), validBefore)
-            structHash := keccak256(ptr, 0x60)
+            mstore(add(ptr, 0x60), maxOverheadFee)
+            structHash := keccak256(ptr, 0x80)
         }
         return _hashTypedDataV4(structHash);
     }
 
     /// @inheritdoc IKiraPayGateway
-    function getVaultAttestationDigest(ReusableVaultParams calldata params, uint256 validBefore)
+    function getVaultAttestationDigest(ReusableVaultParams calldata params, uint256 validBefore, uint256 maxOverheadFee)
         external
         view
         returns (bytes32)
@@ -769,7 +819,8 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
             mstore(ptr, th)
             mstore(add(ptr, 0x20), paramHash)
             mstore(add(ptr, 0x40), validBefore)
-            structHash := keccak256(ptr, 0x60)
+            mstore(add(ptr, 0x60), maxOverheadFee)
+            structHash := keccak256(ptr, 0x80)
         }
         return _hashTypedDataV4(structHash);
     }
@@ -783,22 +834,34 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
     function _validateInvoiceAttestation(Invoice calldata invoice, bytes calldata attestation)
         internal
         view
-        returns (bytes32 invoiceHash)
+        returns (bytes32 invoiceHash, uint256 maxOverheadFee)
     {
         KiraGatewayLib.validateInvoice(invoice);
         invoiceHash = _hashInvoice(invoice);
-        (uint256 validBefore, bytes memory sig) = abi.decode(attestation, (uint256, bytes));
-        _verifyAttestation(INVOICE_ATTESTATION_TYPEHASH, invoiceHash, invoice.accountId, validBefore, sig);
+        uint256 validBefore;
+        bytes memory sig;
+        (validBefore, maxOverheadFee, sig) = abi.decode(attestation, (uint256, uint256, bytes));
+        _verifyAttestation(
+            INVOICE_ATTESTATION_TYPEHASH, invoiceHash, invoice.accountId, validBefore, maxOverheadFee, sig
+        );
     }
 
     /**
      * @notice Relayer vault paths: EIP-712 attestation, active `accountId`, then basic vault field checks.
      * @dev Runs before other business logic so relayers cannot settle unsigned vault params.
      */
-    function _validateVaultAttestation(ReusableVaultParams calldata params, bytes calldata attestation) internal view {
+    function _validateVaultAttestation(ReusableVaultParams calldata params, bytes calldata attestation)
+        internal
+        view
+        returns (uint256 maxOverheadFee)
+    {
         KiraGatewayLib.validateVaultParams(params);
-        (uint256 validBefore, bytes memory sig) = abi.decode(attestation, (uint256, bytes));
-        _verifyAttestation(VAULT_ATTESTATION_TYPEHASH, _hashVaultParams(params), params.accountId, validBefore, sig);
+        uint256 validBefore;
+        bytes memory sig;
+        (validBefore, maxOverheadFee, sig) = abi.decode(attestation, (uint256, uint256, bytes));
+        _verifyAttestation(
+            VAULT_ATTESTATION_TYPEHASH, _hashVaultParams(params), params.accountId, validBefore, maxOverheadFee, sig
+        );
     }
 
     /// @notice Hash the invoice.
@@ -826,6 +889,7 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
         bytes32 entityHash,
         bytes32 accountId,
         uint256 validBefore,
+        uint256 maxOverheadFee,
         bytes memory sig
     ) private view {
         require(sig.length == 65, InvalidAttestation());
@@ -836,7 +900,8 @@ contract KiraPayGateway is IKiraPayGateway, EIP712, Ownable, ReentrancyGuardTran
             mstore(ptr, typeHash)
             mstore(add(ptr, 0x20), entityHash)
             mstore(add(ptr, 0x40), validBefore)
-            structHash := keccak256(ptr, 0x60)
+            mstore(add(ptr, 0x60), maxOverheadFee)
+            structHash := keccak256(ptr, 0x80)
         }
         bytes32 digest = _hashTypedDataV4(structHash);
         KiraGatewayLib.verifyAttestation(digest, sig, attestationSigner);

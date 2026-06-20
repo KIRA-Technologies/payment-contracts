@@ -113,11 +113,11 @@ abstract contract BaseTest is Test {
 
     /// @dev Must match `KiraPayGateway` `INVOICE_ATTESTATION_TYPEHASH`.
     bytes32 internal constant INVOICE_ATTESTATION_TYPEHASH =
-        keccak256("InvoiceAttestation(bytes32 invoiceHash,uint256 validBefore)");
+        keccak256("InvoiceAttestation(bytes32 invoiceHash,uint256 validBefore,uint256 maxOverheadFee)");
 
     /// @dev Must match `KiraPayGateway` `VAULT_ATTESTATION_TYPEHASH`.
     bytes32 internal constant VAULT_ATTESTATION_TYPEHASH =
-        keccak256("VaultAttestation(bytes32 paramHash,uint256 validBefore)");
+        keccak256("VaultAttestation(bytes32 paramHash,uint256 validBefore,uint256 maxOverheadFee)");
 
     // Prices in USD with 18 decimals
     uint256 internal constant USDC_PRICE = 1e18; // $1.00
@@ -672,6 +672,7 @@ abstract contract BaseTest is Test {
             paymentTokenPrice: paymentTokenPrice,
             secondTokenPrice: secondTokenPrice,
             swapRoute: swapRoute,
+            overheadFee: 0,
             bridgeExtraData: bridgeExtraData,
             attestation: attestation
         });
@@ -711,10 +712,12 @@ abstract contract BaseTest is Test {
             paymentToken: paymentToken,
             paidAmount: paidAmount,
             bridgeTokenOut: bridgeTokenOut,
+            bridgeAmountIn: 0,
             relaySalt: relaySalt,
             paymentTokenPrice: paymentTokenPrice,
             secondTokenPrice: secondTokenPrice,
             swapRoute: swapRoute,
+            overheadFee: 0,
             bridgeExtraData: bridgeExtraData,
             attestation: attestation
         });
@@ -747,15 +750,33 @@ abstract contract BaseTest is Test {
     /// @dev Digest computed locally to avoid an external call to `gateway.getInvoiceAttestationDigest`.
     ///      An external call here would consume `vm.prank` before the gateway function call.
     ///      Domain params ("KiraPayGateway", "1") must stay in sync with the gateway constructor.
+    ///      Uses type(uint256).max as maxOverheadFee so existing tests impose no overhead ceiling.
     function _invoiceAttestation(Invoice memory invoice, uint256 validBefore) internal view returns (bytes memory) {
-        bytes32 digest = _invoiceAttestationDigest(invoice, validBefore);
+        return _invoiceAttestation(invoice, validBefore, type(uint256).max);
+    }
+
+    function _invoiceAttestation(Invoice memory invoice, uint256 validBefore, uint256 maxOverheadFee)
+        internal
+        view
+        returns (bytes memory)
+    {
+        bytes32 digest = _invoiceAttestationDigest(invoice, validBefore, maxOverheadFee);
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(ATTESTATION_SIGNER_PK, digest);
-        return abi.encode(validBefore, abi.encodePacked(r, s, v));
+        return abi.encode(validBefore, maxOverheadFee, abi.encodePacked(r, s, v));
     }
 
     function _invoiceAttestationDigest(Invoice memory invoice, uint256 validBefore) internal view returns (bytes32) {
+        return _invoiceAttestationDigest(invoice, validBefore, type(uint256).max);
+    }
+
+    function _invoiceAttestationDigest(Invoice memory invoice, uint256 validBefore, uint256 maxOverheadFee)
+        internal
+        view
+        returns (bytes32)
+    {
         bytes32 invoiceHash = keccak256(abi.encode(invoice));
-        bytes32 structHash = keccak256(abi.encode(INVOICE_ATTESTATION_TYPEHASH, invoiceHash, validBefore));
+        bytes32 structHash =
+            keccak256(abi.encode(INVOICE_ATTESTATION_TYPEHASH, invoiceHash, validBefore, maxOverheadFee));
         bytes32 domainSeparator = keccak256(
             abi.encode(
                 keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"),
@@ -770,14 +791,23 @@ abstract contract BaseTest is Test {
 
     /// @notice EIP-712 vault attestation for `processVaultTransfer` / `fastFinishVaultTransfer` / `claimVaultTransfer`.
     /// @dev Same prank-consumption constraint as `_invoiceAttestation` — digest computed locally.
+    ///      Uses type(uint256).max as maxOverheadFee so existing tests impose no overhead ceiling.
     function _vaultAttestation(ReusableVaultParams memory params, uint256 validBefore)
         internal
         view
         returns (bytes memory)
     {
-        bytes32 digest = _vaultAttestationDigest(params, validBefore);
+        return _vaultAttestation(params, validBefore, type(uint256).max);
+    }
+
+    function _vaultAttestation(ReusableVaultParams memory params, uint256 validBefore, uint256 maxOverheadFee)
+        internal
+        view
+        returns (bytes memory)
+    {
+        bytes32 digest = _vaultAttestationDigest(params, validBefore, maxOverheadFee);
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(ATTESTATION_SIGNER_PK, digest);
-        return abi.encode(validBefore, abi.encodePacked(r, s, v));
+        return abi.encode(validBefore, maxOverheadFee, abi.encodePacked(r, s, v));
     }
 
     function _vaultAttestationDigest(ReusableVaultParams memory params, uint256 validBefore)
@@ -785,8 +815,16 @@ abstract contract BaseTest is Test {
         view
         returns (bytes32)
     {
+        return _vaultAttestationDigest(params, validBefore, type(uint256).max);
+    }
+
+    function _vaultAttestationDigest(ReusableVaultParams memory params, uint256 validBefore, uint256 maxOverheadFee)
+        internal
+        view
+        returns (bytes32)
+    {
         bytes32 paramHash = keccak256(abi.encode(params));
-        bytes32 structHash = keccak256(abi.encode(VAULT_ATTESTATION_TYPEHASH, paramHash, validBefore));
+        bytes32 structHash = keccak256(abi.encode(VAULT_ATTESTATION_TYPEHASH, paramHash, validBefore, maxOverheadFee));
         bytes32 domainSeparator = keccak256(
             abi.encode(
                 keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"),

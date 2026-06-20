@@ -6,6 +6,7 @@ import {SafeERC20} from "openzeppelin-contracts/contracts/token/ERC20/utils/Safe
 import {IERC20} from "openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 import {IProtocolFeeManager} from "../interfaces/IProtocolFeeManager.sol";
 import {IKiraSwapExecutor} from "../interfaces/IKiraSwapExecutor.sol";
+import {IKiraPayGateway} from "../interfaces/IKiraPayGateway.sol";
 import {TokenUtils} from "../libraries/TokenUtils.sol";
 
 /**
@@ -133,14 +134,12 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
         if (params.isInvoice) {
             //------ INVOICE PAYMENT ------//
 
-            // Set the amount to process to the minimum swap amount out.
-            amountToProcess = params.minSwapAmountOut;
-            // Get the fee collected from the executor.
             uint256 feeCollected;
-            // If the fee collection is enabled, collect the fee from the executor.
             if (params.collectFee) {
-                feeCollected = _collectFeeFromExecutor(params.route.tokenOut, amountToProcess, params.accountId);
-                amountToProcess -= feeCollected;
+                feeCollected = _collectFeeFromExecutor(
+                    params.route.tokenOut, params.minSwapAmountOut, params.accountId, params.overheadFee
+                );
+                require(feeCollected < params.minSwapAmountOut, FeeTooHigh());
             }
 
             if (params.finalCallData.length > 0) {
@@ -150,6 +149,7 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
                     params.finalCallData, params.route.tokenOut, amountToProcess, payable(params.recipient)
                 );
             } else {
+                amountToProcess = params.minSwapAmountOut - feeCollected;
                 // Two scenarios fall under this:
                 // 1. Same chain payment, with swap, no final call (recipient is the invoice recipient)
                 // 2. Same payment fast-finished, repay back the fast-finisher
@@ -172,7 +172,11 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
             amountToProcess = balanceAfter;
             // Get the fee collected from the executor.
             if (params.collectFee) {
-                amountToProcess -= _collectFeeFromExecutor(params.route.tokenOut, amountToProcess, params.accountId);
+                uint256 vaultFee = _collectFeeFromExecutor(
+                    params.route.tokenOut, amountToProcess, params.accountId, params.overheadFee
+                );
+                require(vaultFee < amountToProcess, FeeTooHigh());
+                amountToProcess -= vaultFee;
             }
 
             if (params.finalCallData.length > 0) {
@@ -225,15 +229,23 @@ contract KiraSwapExecutor is IKiraSwapExecutor, Ownable {
         TokenUtils.transferBalance({token: token, recipient: refundAddr});
     }
 
-    /// @notice Collects the protocol fee from the executor.
-    function _collectFeeFromExecutor(IERC20 token, uint256 baseAmount, bytes32 accountId)
+    /// @notice Collects the protocol fee plus any relayer overhead from the executor.
+    /// @param overheadFee Swap/bridge cost estimate added on top of the bps protocol fee.
+    function _collectFeeFromExecutor(IERC20 token, uint256 baseAmount, bytes32 accountId, uint256 overheadFee)
         internal
         returns (uint256 fee)
     {
-        if (address(PROTOCOL_FEE_MANAGER) == address(0)) return 0;
-        fee = PROTOCOL_FEE_MANAGER.computeFee(baseAmount, true, accountId);
+        if (address(PROTOCOL_FEE_MANAGER) == address(0)) {
+            require(overheadFee == 0, IKiraPayGateway.FeeManagerNotSet());
+            return 0;
+        }
+        // overheadFee is excluded from the protocol-fee basis
+        require(overheadFee < baseAmount, FeeTooHigh());
+        uint256 protocolFee = PROTOCOL_FEE_MANAGER.computeFee(baseAmount - overheadFee, true, accountId);
+        fee = protocolFee + overheadFee;
         if (fee == 0) return 0;
         TokenUtils.transfer(token, payable(address(PROTOCOL_FEE_MANAGER)), fee);
+        emit IKiraPayGateway.FeeCollected(address(token), protocolFee, overheadFee);
     }
 
     /// @notice Accept native token (ETH) deposits.
