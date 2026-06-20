@@ -1,19 +1,19 @@
 {
   "addresses": {
-    "kiraAccountRegistry": "0x0cf2cA4e5AD021599389a310B9Dfbe1574e207dD",
-    "kiraAccountRegistryImpl": "0xC91dd5d3f4b8B950B8f39120c053CbeD24EaFeFD",
-    "kiraBridgeLandingImpl": "0xBA1C2569acaec1Aa5858a16eF9d5b7E89eb7b540",
-    "kiraBridger": "0x52F1E2b91c7359bf17B85B8C917f788d7f85f310",
-    "kiraInvoiceFactory": "0x092bf2CB2789Da3c455831E880790867AC17B2b1",
-    "kiraPayGateway": "0x5ba047222D9C432a731c9cF802Bf80FFB827a05C",
-    "kiraPayPricer": "0xF6D0a6b1b389A3717A270a007275aE009B48e37e",
-    "kiraReusableVaultFactory": "0xF63e630864E0C0f8A41d8758AC95B205462199b9",
-    "kiraSwapExecutor": "0x8Cb41d667cD876D736ce312B6F226fBa505f70E2",
-    "protocolFeeManager": "0xBD3E25a6bEF832fdD93EEd12B960f112e1c16C2F"
+    "kiraAccountRegistry": "0x1eEF430adb8BDF0B7cdae0bCFbF25B2802EC49b2",
+    "kiraAccountRegistryImpl": "0x1Bf9043593E4d53F3e401E57aA21dbe3D86F191d",
+    "kiraBridgeLandingImpl": "0x773A20dF88C553D868CCc9E6F78d210e15c59eB5",
+    "kiraBridger": "0xd920ee9d7F6f9dd0328BEae3DF79CcE94081279B",
+    "kiraInvoiceFactory": "0xD5717849B30333cf53e9Ae7121708BfFb329118d",
+    "kiraPayGateway": "0xFE547DAf447C5C848c182DC062C0D4d0c33EbeCe",
+    "kiraPayPricer": "0xc21339880FA0839929533048bABB06f9F173e846",
+    "kiraReusableVaultFactory": "0xe663b4d0168B10F7289aB94a2F719CC353a37F90",
+    "kiraSwapExecutor": "0x2775A30Dbd37dF9168ab5835ea0baF82010ce8D6",
+    "protocolFeeManager": "0xF03e520106BD517372BaEB8A72d963B3D6c22a9f"
   },
   "chainInfo": {
     "chainId": 84532,
-    "deploymentBlock": 42658401
+    "deploymentBlock": 43095434
   },
   "parameters": {
     "defaultSlippageBps": 200,
