@@ -1,0 +1,318 @@
+{
+    "crossSwapType": "bridgeableToBridgeable",
+    "amountType": "exactInput",
+    "checks": {
+      "allowance": {
+        "token": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "spender": "0x09aea4b2242abC8bb4BB78D537A67a245A7bEC64",
+        "actual": "0",
+        "expected": "100000000"
+      },
+      "balance": {
+        "token": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "actual": "0",
+        "expected": "100000000"
+      }
+    },
+    "approvalTxns": [
+      {
+        "chainId": 8453,
+        "to": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "data": "0x095ea7b300000000000000000000000009aea4b2242abc8bb4bb78d537a67a245a7bec64ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+      }
+    ],
+    "steps": {
+      "bridge": {
+        "inputAmount": "100000000",
+        "outputAmount": "99912782",
+        "tokenIn": {
+          "decimals": 6,
+          "symbol": "USDC",
+          "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "name": "USD Coin",
+          "chainId": 8453
+        },
+        "tokenOut": {
+          "decimals": 6,
+          "symbol": "USDC",
+          "address": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+          "name": "USD Coin",
+          "chainId": 1
+        },
+        "fees": {
+          "amount": "87218",
+          "pct": "872181337559373",
+          "token": {
+            "decimals": 6,
+            "symbol": "USDC",
+            "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+            "name": "USD Coin",
+            "chainId": 8453
+          },
+          "details": {
+            "type": "across",
+            "relayerCapital": {
+              "amount": "10000",
+              "pct": "100000000000000",
+              "token": {
+                "decimals": 6,
+                "symbol": "USDC",
+                "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                "name": "USD Coin",
+                "chainId": 8453
+              }
+            },
+            "destinationGas": {
+              "amount": "72178",
+              "pct": "721780000000000",
+              "token": {
+                "decimals": 6,
+                "symbol": "USDC",
+                "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                "name": "USD Coin",
+                "chainId": 8453
+              }
+            },
+            "lp": {
+              "amount": "5040",
+              "pct": "50401337559373",
+              "token": {
+                "decimals": 6,
+                "symbol": "USDC",
+                "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                "name": "USD Coin",
+                "chainId": 8453
+              }
+            }
+          }
+        },
+        "provider": "across"
+      }
+    },
+    "inputToken": {
+      "decimals": 6,
+      "symbol": "USDC",
+      "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      "name": "USD Coin",
+      "chainId": 8453
+    },
+    "outputToken": {
+      "decimals": 6,
+      "symbol": "USDC",
+      "address": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+      "name": "USD Coin",
+      "chainId": 1
+    },
+    "refundToken": {
+      "decimals": 6,
+      "symbol": "USDC",
+      "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      "name": "USD Coin",
+      "chainId": 8453
+    },
+    "fees": {
+      "total": {
+        "amount": "87218",
+        "amountUsd": "0.0872",
+        "token": {
+          "decimals": 6,
+          "symbol": "USDC",
+          "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "name": "USD Coin",
+          "chainId": 8453
+        },
+        "pct": "872181413734057",
+        "details": {
+          "type": "total-breakdown",
+          "swapImpact": {
+            "amount": "0",
+            "amountUsd": "0.00000014134399999",
+            "token": {
+              "decimals": 6,
+              "symbol": "USDC",
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "name": "USD Coin",
+              "chainId": 8453
+            },
+            "pct": "1413734057"
+          },
+          "app": {
+            "amount": "0",
+            "amountUsd": "0.0",
+            "token": {
+              "decimals": 6,
+              "symbol": "USDC",
+              "address": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+              "name": "USD Coin",
+              "chainId": 1
+            },
+            "pct": "0"
+          },
+          "bridge": {
+            "amount": "87218",
+            "amountUsd": "0.087199858656000009",
+            "token": {
+              "decimals": 6,
+              "symbol": "USDC",
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "name": "USD Coin",
+              "chainId": 8453
+            },
+            "pct": "872180000000000",
+            "details": {
+              "type": "across",
+              "lp": {
+                "amount": "5040",
+                "amountUsd": "0.005038951680000001",
+                "token": {
+                  "decimals": 6,
+                  "symbol": "USDC",
+                  "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                  "name": "USD Coin",
+                  "chainId": 8453
+                },
+                "pct": "50400000000000"
+              },
+              "relayerCapital": {
+                "amount": "10000",
+                "amountUsd": "0.00999792",
+                "token": {
+                  "decimals": 6,
+                  "symbol": "USDC",
+                  "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                  "name": "USD Coin",
+                  "chainId": 8453
+                },
+                "pct": "100000000000000"
+              },
+              "destinationGas": {
+                "amount": "30496256577174",
+                "amountUsd": "0.072162986976000001",
+                "token": {
+                  "chainId": 1,
+                  "address": "0x0000000000000000000000000000000000000000",
+                  "decimals": 18,
+                  "symbol": "ETH"
+                },
+                "pct": "721780000000000"
+              }
+            }
+          }
+        }
+      },
+      "totalMax": {
+        "amount": "87218",
+        "amountUsd": "0.0872",
+        "token": {
+          "decimals": 6,
+          "symbol": "USDC",
+          "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "name": "USD Coin",
+          "chainId": 8453
+        },
+        "pct": "872181413734057",
+        "details": {
+          "type": "max-total-breakdown",
+          "maxSwapImpact": {
+            "amount": "0",
+            "amountUsd": "0.00000014134399999",
+            "token": {
+              "decimals": 6,
+              "symbol": "USDC",
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "name": "USD Coin",
+              "chainId": 8453
+            },
+            "pct": "1413734057"
+          },
+          "app": {
+            "amount": "0",
+            "amountUsd": "0.0",
+            "token": {
+              "decimals": 6,
+              "symbol": "USDC",
+              "address": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+              "name": "USD Coin",
+              "chainId": 1
+            },
+            "pct": "0"
+          },
+          "bridge": {
+            "amount": "87218",
+            "amountUsd": "0.087199858656000009",
+            "token": {
+              "decimals": 6,
+              "symbol": "USDC",
+              "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+              "name": "USD Coin",
+              "chainId": 8453
+            },
+            "pct": "872180000000000",
+            "details": {
+              "type": "across",
+              "lp": {
+                "amount": "5040",
+                "amountUsd": "0.005038951680000001",
+                "token": {
+                  "decimals": 6,
+                  "symbol": "USDC",
+                  "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                  "name": "USD Coin",
+                  "chainId": 8453
+                },
+                "pct": "50400000000000"
+              },
+              "relayerCapital": {
+                "amount": "10000",
+                "amountUsd": "0.00999792",
+                "token": {
+                  "decimals": 6,
+                  "symbol": "USDC",
+                  "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                  "name": "USD Coin",
+                  "chainId": 8453
+                },
+                "pct": "100000000000000"
+              },
+              "destinationGas": {
+                "amount": "30496256577174",
+                "amountUsd": "0.072162986976000001",
+                "token": {
+                  "chainId": 1,
+                  "address": "0x0000000000000000000000000000000000000000",
+                  "decimals": 18,
+                  "symbol": "ETH"
+                },
+                "pct": "721780000000000"
+              }
+            }
+          }
+        }
+      },
+      "originGas": {
+        "amount": "0",
+        "amountUsd": "0.0",
+        "token": {
+          "chainId": 8453,
+          "address": "0x0000000000000000000000000000000000000000",
+          "decimals": 18,
+          "symbol": "ETH"
+        }
+      }
+    },
+    "inputAmount": "100000000",
+    "maxInputAmount": "100000000",
+    "expectedOutputAmount": "99912782",
+    "minOutputAmount": "99912782",
+    "expectedFillTime": 2,
+    "swapTx": {
+      "ecosystem": "evm",
+      "simulationSuccess": false,
+      "chainId": 8453,
+      "to": "0x09aea4b2242abC8bb4BB78D537A67a245A7bEC64",
+      "data": "0xad5425c60000000000000000000000000595d42ed72f2b68edf4d6851e4d25f85601d0430000000000000000000000000595d42ed72f2b68edf4d6851e4d25f85601d043000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda02913000000000000000000000000a0b86991c6218b36c1d19d4a2e9eb0ce3606eb480000000000000000000000000000000000000000000000000000000005f5e1000000000000000000000000000000000000000000000000000000000005f48c4e0000000000000000000000000000000000000000000000000000000000000001000000000000000000000000cad97616f91872c02ba3553db315db4015cbe8500000000000000000000000000000000000000000000000000000000069fa29bf0000000000000000000000000000000000000000000000000000000069fa45df00000000000000000000000000000000000000000000000000000000000000120000000000000000000000000000000000000000000000000000000000000180000000000000000000000000000000000000000000000000000000000000000073c0de",
+      "gas": "0"
+    },
+    "quoteExpiryTimestamp": 1778005967,
+    "id": "km5l5-1778002526071-337e2221857a"
+  }
