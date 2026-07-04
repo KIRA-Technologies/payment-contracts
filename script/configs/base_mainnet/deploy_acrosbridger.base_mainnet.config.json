@@ -1,0 +1,16 @@
+{
+  "chainInfo": {
+    "chainId": 8453,
+    "name": "base_mainnet"
+  },
+  "addresses": {
+    "spokePool": "0x09aea4b2242abC8bb4BB78D537A67a245A7bEC64",
+    "kiraBridger": "0x0000000000000000000000000000000000000000",
+    "wrappedNativeToken": "0x4200000000000000000000000000000000000006"
+  },
+  "routes": {
+    "toChainIds": [1, 1],
+    "bridgeTokenIns": ["0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", "0x4200000000000000000000000000000000000006"],
+    "bridgeTokenOuts": ["0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"]
+  }
+}
