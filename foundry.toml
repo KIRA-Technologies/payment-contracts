@@ -4,7 +4,8 @@ out = "out"
 libs = ["lib"]
 fs_permissions = [
     { access = "read", path = "./" },
-    { access = "write", path = "./script/output" },
+    # read-write (not just write): setup scripts READ deploy outputs from here
+    { access = "read-write", path = "./script/output" },
 ]
 
 # Compiler settings

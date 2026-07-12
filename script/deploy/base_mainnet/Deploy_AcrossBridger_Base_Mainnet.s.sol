@@ -27,8 +27,8 @@ import {V3SpokePoolInterface} from "../../../src/bridgers/V3SpokePoolInterface.s
  *     -vv
  */
 contract Deploy_AcrossBridger_Base_Mainnet is Script {
-    string constant CONFIG_PATH = "script/configs/base_mainnet/deploy_acrosbridger.base_mainnet.config.json";
-    string constant OUTPUT_PATH = "script/output/base_mainnet/deploy_acrosbridger.base_mainnet.output.json";
+    string constant CONFIG_PATH = "script/configs/base_mainnet/deploy_acrossbridger.base_mainnet.config.json";
+    string constant OUTPUT_PATH = "script/output/base_mainnet/deploy_acrossbridger.base_mainnet.output.json";
 
     // =========================================================================
     // Config

@@ -1,1 +1,28 @@
-{}
+{
+  "addresses": {
+    "kiraAccountRegistry": "0x2D3aC0ac7671F7a4069A55813092383205851795",
+    "kiraAccountRegistryImpl": "0xFC30fccf91378DE2095687ef9B95dA275277A2e0",
+    "kiraBridgeLandingImpl": "0xFA202dCa7b208542a2cE0ba60daA17b742e891Db",
+    "kiraBridger": "0x7eF140271Ec454A32D6BD25F7767Cfeb303Ce9A6",
+    "kiraInvoiceFactory": "0x2962D4FC550D65313281b66f931569F993d08eeB",
+    "kiraPayGateway": "0x937841b8AAB54190e2B9167B0546295e90f5c4bC",
+    "kiraPayPricer": "0xd7896A6C650877a30B12ffF82E2765fC3E141d2b",
+    "kiraReusableVaultFactory": "0x67FB9E24D9c6a2099CF3e364f604aE1e0a591adD",
+    "kiraSwapExecutor": "0x245914FcDC8346819A04c1366108Bfb400BD3145",
+    "protocolFeeManager": "0xdAd9991cd85Ed56c1CD4c45252F91Aeb6125C3bC"
+  },
+  "chainInfo": {
+    "chainId": 1,
+    "deploymentBlock": 1
+  },
+  "parameters": {
+    "defaultSlippageBps": 200,
+    "maxPriceAgeSec": 300
+  },
+  "roles": {
+    "attestationSigner": "0xb9B96DE0C1edA450266c65AA413c711D97384CE3",
+    "collector": "0xb9B96DE0C1edA450266c65AA413c711D97384CE3",
+    "owner": "0xb9B96DE0C1edA450266c65AA413c711D97384CE3",
+    "priceTrustedSigner": "0xb9B96DE0C1edA450266c65AA413c711D97384CE3"
+  }
+}

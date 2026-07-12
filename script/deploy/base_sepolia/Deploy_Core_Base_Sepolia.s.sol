@@ -1,106 +1,43 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity ^0.8.28;
 
-import {ERC1967Proxy} from "openzeppelin-contracts/contracts/proxy/ERC1967/ERC1967Proxy.sol";
-
-import {IProtocolFeeManager} from "../../../src/interfaces/IProtocolFeeManager.sol";
-import {IKiraSwapExecutor} from "../../../src/interfaces/IKiraSwapExecutor.sol";
-import {IKiraPayPricer} from "../../../src/interfaces/IKiraPayPricer.sol";
-import {IKiraInvoiceFactory} from "../../../src/interfaces/IKiraInvoiceFactory.sol";
-import {IKiraReusableVaultFactory} from "../../../src/interfaces/IKiraReusableVaultFactory.sol";
-import {IKiraBridger} from "../../../src/interfaces/IKiraBridger.sol";
-import {IKiraAccountRegistry} from "../../../src/interfaces/IKiraAccountRegistry.sol";
-
-import {ProtocolFeeManager} from "../../../src/core/ProtocolFeeManager.sol";
-import {KiraPayPricer} from "../../../src/core/KiraPayPricer.sol";
-import {KiraAccountRegistry} from "../../../src/core/KiraAccountRegistry.sol";
-import {KiraSwapExecutor} from "../../../src/core/KiraSwapExecutor.sol";
-import {KiraBridger} from "../../../src/core/KiraBridger.sol";
-import {KiraInvoiceFactory} from "../../../src/core/KiraInvoiceFactory.sol";
-import {KiraReusableVaultFactory} from "../../../src/core/KiraReusableVaultFactory.sol";
-import {KiraPayGateway} from "../../../src/core/KiraPayGateway.sol";
-
 import {KiraDeploymentParser} from "../../utils/KiraDeploymentParser.sol";
 
 /**
- *  @notice Full KiraPay core protocol deployment for Base Sepolia.
+ *  @notice Deterministic KiraPay core deployment for Base Sepolia.
+ *
+ * Mirrors the mainnet deploy exactly: the whole suite is created through the canonical
+ * CREATE2 factory (0x4e59b44847b379578588920cA78FbF26c0B4956C) via KiraCoreDeployer,
+ * using the SHARED TESTNET config. Because Ethereum Sepolia and Base Sepolia both read
+ * the same testnet config + build, they yield the SAME addresses — a faithful rehearsal
+ * of the mainnet CREATE2 determinism. (Addresses will NOT match mainnet, since the
+ * testnet config differs; they match each OTHER, which is the property being tested.)
+ *
+ * Deployer vs owner: the broadcaster need NOT be the config owner — it only pays gas.
+ * The owner-gated wiring is deferred to the setup step, run by the owner.
  *
  * Usage:
  *   forge script script/deploy/base_sepolia/Deploy_Core_Base_Sepolia.s.sol \
  *     --rpc-url $BASE_SEPOLIA_RPC_URL \
- *     --private-key $BASE_SEPOLIA_PRIVATE_KEY \
+ *     --private-key $DEPLOYER_PRIVATE_KEY \
  *     --broadcast \
  *     --verify \
  *     --etherscan-api-key $ETHERSCAN_API_KEY \
  *     -vv
+ *
+ * Tip: drop --broadcast for a dry run that just prints the (deterministic) addresses.
  */
 contract Deploy_Core_Base_Sepolia is KiraDeploymentParser {
-    string constant CONFIG_PATH = "script/configs/base_sepolia/deploy_core.base_sepolia.config.json";
+    uint256 constant CHAIN_ID = 84532;
     string constant OUTPUT_PATH = "script/output/base_sepolia/deploy_core.base_sepolia.output.json";
 
     function run() external {
-        _readConfig(CONFIG_PATH);
+        _readSharedConfig(CHAIN_ID, TESTNET_SHARED_CONFIG_PATH);
 
-        address deployer = msg.sender;
-
-        vm.startBroadcast(deployer);
-
-        // ================ Phase 1: Deploy ================ //
-
-        // 1. Fee configuration and collection hub.
-        protocolFeeManager = new ProtocolFeeManager(cfg.owner, cfg.collector);
-
-        // 2. EIP-191 signed price validation.
-        pricer = new KiraPayPricer(cfg.priceTrustedSigner, cfg.maxPriceAgeSec);
-
-        // 3. UUPS upgradeable account registry.
-        accountRegistryImpl = new KiraAccountRegistry();
-        accountRegistry = KiraAccountRegistry(
-            address(
-                new ERC1967Proxy(
-                    address(accountRegistryImpl),
-                    abi.encodeCall(
-                        KiraAccountRegistry.initialize, (cfg.owner, IProtocolFeeManager(address(protocolFeeManager)))
-                    )
-                )
-            )
-        );
-
-        // 4-7. Contracts that will receive the gateway address in Phase 2.
-        executor = new KiraSwapExecutor(IProtocolFeeManager(address(protocolFeeManager)), cfg.owner);
-        kiraBridger = new KiraBridger(cfg.owner);
-        invoiceFactory = new KiraInvoiceFactory();
-        vaultFactory = new KiraReusableVaultFactory();
-
-        // 8. Central orchestrator
-        //    Also deploys KiraBridgeLanding implementation in its constructor.
-        gateway = new KiraPayGateway(
-            cfg.owner,
-            IKiraSwapExecutor(address(executor)),
-            IKiraPayPricer(address(pricer)),
-            IKiraInvoiceFactory(address(invoiceFactory)),
-            IKiraReusableVaultFactory(address(vaultFactory)),
-            IKiraBridger(address(kiraBridger)),
-            IProtocolFeeManager(address(protocolFeeManager)),
-            IKiraAccountRegistry(address(accountRegistry)),
-            cfg.attestationSigner,
-            cfg.defaultSlippageBps
-        );
-
-        // ================ Phase 2: Wire ================ //
-
-        // Authorise the account registry to set per-account fee configs.
-        protocolFeeManager.setRegistrar(address(accountRegistry));
-
-        // Wire the gateway address into each dependency — one-time, irreversible.
-        executor.setGateway(address(gateway));
-        kiraBridger.setGateway(address(gateway));
-        invoiceFactory.setGateway(address(gateway));
-        vaultFactory.setGateway(address(gateway));
-
+        vm.startBroadcast(msg.sender);
+        _deployCore();
         vm.stopBroadcast();
 
-        deploymentBlock = block.number;
         _logAddresses();
         _writeOutput(OUTPUT_PATH);
     }

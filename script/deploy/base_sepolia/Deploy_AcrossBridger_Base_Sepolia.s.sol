@@ -27,8 +27,8 @@ import {V3SpokePoolInterface} from "../../../src/bridgers/V3SpokePoolInterface.s
  *     -vv
  */
 contract Deploy_AcrossBridger_Base_Sepolia is Script {
-    string constant CONFIG_PATH = "script/configs/base_sepolia/deploy_acrosbridger.base_sepolia.config.json";
-    string constant OUTPUT_PATH = "script/output/base_sepolia/deploy_acrosbridger.base_sepolia.output.json";
+    string constant CONFIG_PATH = "script/configs/base_sepolia/deploy_acrossbridger.base_sepolia.config.json";
+    string constant OUTPUT_PATH = "script/output/base_sepolia/deploy_acrossbridger.base_sepolia.output.json";
 
     // =========================================================================
     // Config

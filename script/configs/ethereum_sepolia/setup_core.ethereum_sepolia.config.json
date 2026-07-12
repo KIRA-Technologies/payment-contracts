@@ -1,0 +1,11 @@
+{
+  "chainInfo": {
+    "chainId": 11155111,
+    "name": "ethereum_sepolia"
+  },
+  "_comment": "Chain-specific post-deploy config. Fill routers/handlers with Ethereum Sepolia addresses of the DEX aggregator/router + settlement handlers you integrate. relayers = your off-chain settlement signers. guardian = pause authority (0x0 to skip).",
+  "relayers": [],
+  "routers": [],
+  "handlers": [],
+  "guardian": "0x0000000000000000000000000000000000000000"
+}
