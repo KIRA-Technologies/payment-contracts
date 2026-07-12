@@ -1,0 +1,14 @@
+{
+  "chainInfo": {
+    "chainId": 84532,
+    "name": "base_sepolia"
+  },
+  "relayers": [
+    "0x3d13De0f379A384E3bfAcE58C57851551eDFa01a"
+  ],
+  "routers": [
+  ],
+  "handlers": [
+  ],
+  "guardian": "0x0000000000000000000000000000000000000000"
+}

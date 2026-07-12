@@ -1,8 +1,5 @@
 {
-  "chainInfo": {
-    "chainId": 1,
-    "name": "ethereum_mainnet"
-  },
+  "_comment": "SHARED across ALL chains. Every value here is baked into contract init code via CREATE2, so it MUST be identical on every chain to keep addresses the same. Do not fork this per chain.",
   "roles": {
     "owner": "0xb9B96DE0C1edA450266c65AA413c711D97384CE3",
     "collector": "0xb9B96DE0C1edA450266c65AA413c711D97384CE3",

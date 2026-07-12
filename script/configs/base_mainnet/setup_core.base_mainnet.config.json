@@ -1,0 +1,11 @@
+{
+  "chainInfo": {
+    "chainId": 8453,
+    "name": "base_mainnet"
+  },
+  "_comment": "Chain-specific post-deploy config. Fill routers/handlers with Base addresses of the DEX aggregator/router + settlement handlers you integrate. relayers = your off-chain settlement signers. guardian = pause authority (0x0 to skip).",
+  "relayers": ["0x3d13De0f379A384E3bfAcE58C57851551eDFa01a", "0xCCae4993E41CE61B56Bba2e1fa0280dc7446CF01"],
+  "routers": [],
+  "handlers": [],
+  "guardian": "0xb9B96DE0C1edA450266c65AA413c711D97384CE3"
+}

@@ -27,8 +27,8 @@ import {V3SpokePoolInterface} from "../../../src/bridgers/V3SpokePoolInterface.s
  *     -vv
  */
 contract Deploy_AcrossBridger_Ethereum_Mainnet is Script {
-    string constant CONFIG_PATH = "script/configs/ethereum_mainnet/deploy_acrosbridger.ethereum_mainnet.config.json";
-    string constant OUTPUT_PATH = "script/output/ethereum_mainnet/deploy_acrosbridger.ethereum_mainnet.output.json";
+    string constant CONFIG_PATH = "script/configs/ethereum_mainnet/deploy_acrossbridger.ethereum_mainnet.config.json";
+    string constant OUTPUT_PATH = "script/output/ethereum_mainnet/deploy_acrossbridger.ethereum_mainnet.output.json";
 
     // =========================================================================
     // Config
