@@ -4,8 +4,8 @@
     "name": "ethereum_mainnet"
   },
   "_comment": "Chain-specific post-deploy config. Fill routers/handlers with Ethereum addresses of the DEX aggregator/router + settlement handlers you integrate. relayers = your off-chain settlement signers. guardian = pause authority (0x0 to skip).",
-  "relayers": [],
-  "routers": [],
+  "relayers": ["0x3d13De0f379A384E3bfAcE58C57851551eDFa01a", "0xCCae4993E41CE61B56Bba2e1fa0280dc7446CF01"],
+  "routers": ["0x6352a56caadC4F1E25CD6c75970Fa768A3304e64", "0x111111125421cA6dc452d289314280a0f8842A65"],
   "handlers": [],
-  "guardian": "0x0000000000000000000000000000000000000000"
+  "guardian": "0xb9B96DE0C1edA450266c65AA413c711D97384CE3"
 }

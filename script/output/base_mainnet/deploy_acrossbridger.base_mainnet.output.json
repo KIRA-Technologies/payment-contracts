@@ -1,1 +1,23 @@
-{}
+{
+  "addresses": {
+    "kiraAcrossBridger": "0x5f9B79F4132F8b997ae492a3b0665D1c09C90eFd",
+    "kiraBridger": "0xd6cE6373Ec3c70e5B3e40Ff690460e8d029dC9c1",
+    "spokePool": "0x09aea4b2242abC8bb4BB78D537A67a245A7bEC64",
+    "wrappedNativeToken": "0x4200000000000000000000000000000000000006"
+  },
+  "chainInfo": {
+    "chainId": 8453,
+    "deploymentBlock": 48641363
+  },
+  "routes": {
+    "bridgeTokenIns": [
+      "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+    ],
+    "bridgeTokenOuts": [
+      "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+    ],
+    "toChainIds": [
+      1
+    ]
+  }
+}

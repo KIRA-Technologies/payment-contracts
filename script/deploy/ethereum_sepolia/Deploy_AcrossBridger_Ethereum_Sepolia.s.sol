@@ -3,24 +3,18 @@ pragma solidity ^0.8.28;
 
 import {Script, console2} from "forge-std/Script.sol";
 
-import {IKiraBridger} from "../../../src/interfaces/IKiraBridger.sol";
-import {KiraBridger} from "../../../src/core/KiraBridger.sol";
 import {KiraAcrossBridger} from "../../../src/core/KiraAcrossBridger.sol";
 import {V3SpokePoolInterface} from "../../../src/bridgers/V3SpokePoolInterface.sol";
 
 /**
- * @notice Deploys KiraAcrossBridger and registers it as the Across adapter
- *         for each configured destination chain in KiraBridger.
- *
- * Prerequisites:
- *   - Deploy_Core_Ethereum_Sepolia must have been run; kiraBridger address is
- *     read from the config.
- *   - The broadcast key must be the KiraBridger owner (set during core deploy).
+ * @notice Deploys KiraAcrossBridger only — no owner-gated calls, so any funded key can
+ *         broadcast. Adapter registration is deferred to Setup_AcrossBridger_Ethereum_Sepolia.
+ *         Run after Deploy_Core_Ethereum_Sepolia (provides kiraBridger via config).
  *
  * Usage:
  *   forge script script/deploy/ethereum_sepolia/Deploy_AcrossBridger_Ethereum_Sepolia.s.sol \
  *     --rpc-url $SEPOLIA_RPC_URL \
- *     --private-key $SEPOLIA_PRIVATE_KEY \
+ *     --private-key $DEPLOYER_PRIVATE_KEY \
  *     --broadcast \
  *     --verify \
  *     --etherscan-api-key $ETHERSCAN_API_KEY \
@@ -77,12 +71,6 @@ contract Deploy_AcrossBridger_Ethereum_Sepolia is Script {
         acrossBridger = new KiraAcrossBridger(
             V3SpokePoolInterface(cfg.spokePool), cfg.kiraBridger, cfg.wrappedNativeToken, cfg.toChainIds, routes
         );
-
-        // 3. Register the adapter for each destination chain.
-        KiraBridger kiraBridger = KiraBridger(payable(cfg.kiraBridger));
-        for (uint256 i = 0; i < n; ++i) {
-            kiraBridger.setChainAdapter(cfg.toChainIds[i], IKiraBridger(address(acrossBridger)));
-        }
 
         vm.stopBroadcast();
 
