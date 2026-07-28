@@ -11,7 +11,7 @@ import {KiraSetupBase} from "../KiraSetupBase.sol";
  * Usage:
  *   forge script script/setup/ethereum_mainnet/Setup_Core_Ethereum_Mainnet.s.sol \
  *     --rpc-url $ETH_RPC_URL \
- *     --private-key $DEPLOYER_PRIVATE_KEY \
+ *     --private-key $OWNER_PRIVATE_KEY \
  *     --broadcast \
  *     -vv
  */

@@ -11,7 +11,7 @@ import {KiraSetupBase} from "../KiraSetupBase.sol";
  * Usage:
  *   forge script script/setup/ethereum_sepolia/Setup_Core_Ethereum_Sepolia.s.sol \
  *     --rpc-url $SEPOLIA_RPC_URL \
- *     --private-key $DEPLOYER_PRIVATE_KEY \
+ *     --private-key $OWNER_PRIVATE_KEY \
  *     --broadcast \
  *     -vv
  */

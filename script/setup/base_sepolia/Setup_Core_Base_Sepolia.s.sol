@@ -6,11 +6,12 @@ import {KiraSetupBase} from "../KiraSetupBase.sol";
 /**
  * @notice Post-deployment setup for KiraPay core on Base Sepolia.
  *         All logic lives in KiraSetupBase; this only pins the chain.
+ *         Run AFTER Deploy_Core_Base_Sepolia. Broadcaster must be the owner.
  *
  * Usage:
  *   forge script script/setup/base_sepolia/Setup_Core_Base_Sepolia.s.sol \
  *     --rpc-url $BASE_SEPOLIA_RPC_URL \
- *     --private-key $DEPLOYER_PRIVATE_KEY \
+ *     --private-key $OWNER_PRIVATE_KEY \
  *     --broadcast \
  *     -vv
  */
